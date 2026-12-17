@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using System.Text;
 using System.Xml.Linq;
 using System.Runtime.InteropServices;
@@ -152,14 +153,52 @@ partial class Foldspace {
   return result.ToString();
  }
  static string Normal(string s){return new string(s.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();}
+ // Use the system ICU transliterator only while building a search window.
+ // Keep the original name and initials available on systems without ICU.
+ sealed class Romanizer:IDisposable {
+  [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+  [DllImport("icu.dll",CallingConvention=CallingConvention.Cdecl,CharSet=CharSet.Unicode,ExactSpelling=true)]
+  static extern IntPtr utrans_openU(string id,int length,int direction,IntPtr rules,int rulesLength,IntPtr parseError,ref int status);
+  [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+  [DllImport("icu.dll",CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
+  static extern void utrans_transUChars(IntPtr handle,[In,Out] ushort[] text,ref int length,int capacity,int start,ref int limit,ref int status);
+  [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+  [DllImport("icu.dll",CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
+  static extern void utrans_close(IntPtr handle);
+  readonly Dictionary<string,string> cache=new Dictionary<string,string>();
+  IntPtr handle;
+  bool tried;
+  public string Spell(string text){
+   if(text.Length>1024||!text.Any(c=>c>='\u3400'&&c<='\u9fff'))return "";
+   string value;
+   if(cache.TryGetValue(text,out value))return value;
+   int status=0;
+   try{
+    if(!tried){
+     tried=true;
+     handle=utrans_openU("Han-Latin; Latin-ASCII; Upper",-1,0,IntPtr.Zero,0,IntPtr.Zero,ref status);
+    }
+    if(handle==IntPtr.Zero||status>0)return "";
+    int n=text.Length,end=n;
+    var data=new ushort[n*10+32];
+    for(int i=0;i<n;i++)data[i]=text[i];
+    utrans_transUChars(handle,data,ref n,data.Length,0,ref end,ref status);
+    if(status>0||n<1||n>data.Length)return "";
+    return cache[text]=Normal(new string(data.Take(n).Select(c=>(char)c).ToArray()));
+   }catch(DllNotFoundException){return "";}
+   catch(EntryPointNotFoundException){return "";}
+  }
+  public void Dispose(){if(handle!=IntPtr.Zero)utrans_close(handle);}
+ }
  sealed class MatchEntry {
   public XElement Item;
   public string Folder;
-  readonly string literal,name,initials,group,abbr;
-  public MatchEntry(XElement x){
+  readonly string literal,name,initials,group,abbr,spelling,folderSpelling;
+  public MatchEntry(XElement x,Romanizer romanizer){
    Item=x;Folder=x.Name=="group"?"分组":x.Parent.Name=="layout"?"常用":NameOf(x.Parent);
    literal=NameOf(x).ToUpperInvariant();name=Normal(literal);initials=Initials(name);
    group=x.Name=="group"?"":Normal(Folder);abbr=Initials(group);
+   spelling=romanizer.Spell(name);folderSpelling=romanizer.Spell(group);
   }
   static bool Fuzzy(string source,string q){
    int i=0;
@@ -171,10 +210,11 @@ partial class Foldspace {
    if(q.Length==0)return literal.Contains(raw)?0:99;
    if(name==q)return 0;
    if(name.StartsWith(q,StringComparison.Ordinal))return 1;
-   if(initials==q)return 2;
-   if(name.Contains(q)||initials.Contains(q))return 3;
+   if(spelling==q)return 0;
+   if(initials==q||spelling.StartsWith(q,StringComparison.Ordinal))return 2;
+   if(name.Contains(q)||initials.Contains(q)||spelling.Contains(q))return 3;
    if(Fuzzy(name,q)||Fuzzy(initials,q))return 4;
-   return group.Contains(q)||abbr.Contains(q)?5:99;
+   return group.Contains(q)||abbr.Contains(q)||folderSpelling.Contains(q)?5:99;
   }
  }
  sealed class Finder:Window {
@@ -186,10 +226,12 @@ partial class Foldspace {
   readonly TextBlock count=new TextBlock();
   readonly TextBlock placeholder=new TextBlock();
   int current,capacity;
-  bool context;
+  bool context,composing;
+  int PageSize {get{return composing?Math.Max(1,capacity-1):capacity;}}
   public Finder(Foldspace app,bool near){
    host=app;Owner=app;Title="寻星 · Foldspace";
-   all=app.root.Descendants().Where(x=>x.Name=="item"||x.Name=="group").Select(x=>new MatchEntry(x)).ToArray();
+   using(var romanizer=new Romanizer())
+    all=app.root.Descendants().Where(x=>x.Name=="item"||x.Name=="group").Select(x=>new MatchEntry(x,romanizer)).ToArray();
    WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
    ShowInTaskbar=false;Topmost=true;ResizeMode=ResizeMode.NoResize;
    FontFamily=app.FontFamily;UseLayoutRounding=true;
@@ -219,7 +261,16 @@ partial class Foldspace {
    DockPanel.SetDock(foot,Dock.Bottom);body.Children.Add(foot);
    body.Children.Add(rows);
    input.TextChanged+=(s,e)=>Filter();
+   input.AddHandler(TextCompositionManager.PreviewTextInputStartEvent,new TextCompositionEventHandler(Preedit),true);
+   input.AddHandler(TextCompositionManager.PreviewTextInputUpdateEvent,new TextCompositionEventHandler(Preedit),true);
+   input.AddHandler(TextCompositionManager.PreviewTextInputEvent,new TextCompositionEventHandler((s,e)=>{
+    if(!composing)return;
+    composing=false;
+    // Composition may be cancelled without changing Text.
+    Dispatcher.BeginInvoke(new Action(()=>{if(IsVisible&&!composing)Filter();}));
+   }),true);
    PreviewKeyDown+=(s,e)=>{
+    if(composing||e.Key==Key.ImeProcessed)return;
     if(e.Key==Key.Escape)Close();
     else if(e.Key==Key.Down)MoveBy(1);
     else if(e.Key==Key.Up)MoveBy(-1);
@@ -233,9 +284,25 @@ partial class Foldspace {
    Filter();
    Top=area.Top+Clamp(near?app.fraction*area.Height-Height/2:(area.Height-Height)/2,area.Height-Height);
   }
-  void Filter(){
-   string raw=input.Text.Trim().ToUpperInvariant(),q=Normal(raw);
-   placeholder.Visibility=input.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
+  void Preedit(object sender,TextCompositionEventArgs e){
+   var part=e.TextComposition.CompositionText;
+   var span=e.TextComposition as System.Windows.Documents.FrameworkTextComposition;
+   if(span==null&&part.Length==0)return;
+   composing=part.Length>0;
+   string text=input.Text;
+   // WPF reports the replacement range before updating Text. Replace the
+   // old composition, keeping any previously committed prefix and suffix.
+   if(span!=null&&span.CompositionOffset>=0&&span.CompositionOffset<=text.Length){
+    int start=span.CompositionOffset;
+    int length=Math.Min(text.Length-start,Math.Max(0,span.CompositionLength));
+    text=text.Remove(start,length).Insert(start,part);
+   }else if(composing)text=part;
+   Filter(text);
+  }
+  void Filter(string text=null){
+   if(text==null)text=input.Text;
+   string raw=text.Trim().ToUpperInvariant(),q=Normal(raw);
+   placeholder.Visibility=text.Length==0?Visibility.Visible:Visibility.Collapsed;
    hits=all.Select(x=>new{entry=x,score=x.Score(q,raw)}).Where(x=>x.score<99).OrderBy(x=>x.score).Select(x=>x.entry).ToArray();
    current=0;PaintRows();
   }
@@ -250,14 +317,16 @@ partial class Foldspace {
   }
   void PaintRows(){
    rows.Children.Clear();
-   Height=128+50*Math.Min(capacity,Math.Max(2,hits.Length));
+   int gap=composing&&capacity>1?44:0;
+   rows.Margin=new Thickness(0,gap,0,0);
+   Height=128+gap+50*Math.Min(PageSize,Math.Max(2,hits.Length));
    count.Text=hits.Length==0?"0":(current+1)+" / "+hits.Length;
    if(hits.Length==0){
-    var empty=Text(all.Length==0?"还没有入口，试试拖入快捷方式":"没有匹配项，试试名称或拼音首字母",14,host.Caption);
+    var empty=Text(all.Length==0?"还没有入口，试试拖入快捷方式":"没有匹配项，试试名称或拼音",14,host.Caption);
     empty.Margin=new Thickness(0,33,0,0);rows.Children.Add(empty);return;
    }
-   int start=current/capacity*capacity;
-   for(int i=start;i<Math.Min(hits.Length,start+capacity);i++){
+   int start=current/PageSize*PageSize;
+   for(int i=start;i<Math.Min(hits.Length,start+PageSize);i++){
     var hit=hits[i];var line=new DockPanel();
     var box=new Border{Child=line,Height=46,Margin=new Thickness(0,2,0,2),Cursor=Cursors.Hand,
      Padding=new Thickness(12,0,12,0),CornerRadius=new CornerRadius(11),Background=Brushes.Transparent};
@@ -291,12 +360,22 @@ partial class Foldspace {
     box.ContextMenu=menu;rows.Children.Add(box);
    }
   }
-  public void Verify(string style){
+  void Capture(string style){
    UpdateLayout();
    var bmp=new RenderTargetBitmap((int)ActualWidth,(int)ActualHeight,96,96,PixelFormats.Pbgra32);
    bmp.Render((UIElement)Content);
    var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(bmp));
    using(var stream=System.IO.File.Create("search-"+style+".local.png"))enc.Save(stream);
+  }
+  public void Verify(string style){
+   Capture(style);
+   foreach(var query in new[]{"m","mi","min","ming","ming'","ming'c","ming'ch","ming'cha","ming'chao","ming chao","MINGCHAO","chao","鸣潮"}){
+    input.Text=query;
+    if(!hits.Any(x=>NameOf(x.Item)=="鸣潮")||(query.Length>1&&NameOf(hits[0].Item)!="鸣潮"))
+     throw new Exception("live search "+query);
+   }
+   input.Text="youxi";
+   if(hits.Length!=3||hits[0].Item.Name!="group")throw new Exception("group spelling");
    input.Text="mc";
    if(hits.Length!=1||NameOf(hits[0].Item)!="鸣潮")throw new Exception("initials");
    input.Text="游戏";
