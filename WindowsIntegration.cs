@@ -116,13 +116,19 @@ internal sealed class DesktopFollower {
         return new System.Windows.Interop.WindowInteropHelper(window).Handle;
     }
     System.Windows.Window probe;
+    int pendingQueries;
     void Clear(){
+        pendingQueries=0;
         if(probe!=null){probe.Close();probe=null;}
     }
     Guid Destination(){
         if(probe==null){probe=Marker();probe.Show();}
         Guid id;
-        Marshal.ThrowExceptionForHR(Connect().GetWindowDesktopId(Handle(probe),out id));
+        int hr=Connect().GetWindowDesktopId(Handle(probe),out id);
+        // The shell may not have registered the new probe yet. Retry on
+        // the next scheduled check without sleeping on the UI thread.
+        if(hr==unchecked((int)0x8002802B)&&pendingQueries++<2)return Guid.Empty;
+        Marshal.ThrowExceptionForHR(hr);
         if(id!=Guid.Empty)Clear();
         return id;
     }

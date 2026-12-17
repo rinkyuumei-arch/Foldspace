@@ -2,6 +2,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Interop;
@@ -207,10 +208,53 @@ partial class Foldspace : Window {
  XElement moving,hover;
  Border mark;
  int hoverTicks;
+ // Draw over the target instead of resizing its border under the pointer.
+ sealed class DropHint : Adorner {
+  readonly Pen line;
+  public readonly Thickness Edge;
+  public DropHint(Border tile,Thickness edge,Brush accent):base(tile){
+   Edge=edge;IsHitTestVisible=false;
+   line=new Pen(accent,2){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
+   line.Freeze();
+  }
+  protected override void OnRender(DrawingContext dc){
+   var size=AdornedElement.RenderSize;
+   double w=size.Width,h=size.Height;
+   if(w<20||h<20)return;
+   if(Edge.Left==1){
+    dc.PushOpacity(.13);dc.DrawRoundedRectangle(line.Brush,null,new Rect(size),11,11);dc.Pop();
+    dc.DrawRoundedRectangle(null,line,new Rect(2,2,w-4,h-4),11,11);return;
+   }
+   bool row=Edge.Top+Edge.Bottom>0;
+   double x=Edge.Left>0?2:w-2,y=Edge.Top>0?2:h-2;
+   var a=row?new Point(10,y):new Point(x,10);
+   var z=row?new Point(w-10,y):new Point(x,h-10);
+   dc.DrawLine(line,a,z);dc.DrawEllipse(line.Brush,null,a,2.5,2.5);dc.DrawEllipse(line.Brush,null,z,2.5,2.5);
+  }
+ }
+ DropHint hint;
+ AdornerLayer hintLayer;
+ void TargetGone(object sender,RoutedEventArgs e){
+  if(sender==mark){Highlight(null,new Thickness());Hover(null);}
+ }
  void Highlight(Border b,Thickness edge){
- if(mark!=null&&mark!=b)mark.BorderThickness=new Thickness(0);
- mark=b;
- if(b!=null){b.BorderBrush=Ink(Accent);b.BorderThickness=edge;}
+  if(b==mark&&(b==null||hint.Edge==edge))return;
+  if(mark!=null){
+   mark.Unloaded-=TargetGone;hintLayer.Remove(hint);
+   mark=null;hintLayer=null;hint=null;
+  }
+  if(b==null)return;
+  hintLayer=AdornerLayer.GetAdornerLayer(b);
+  if(hintLayer==null)return;
+  mark=b;hint=new DropHint(b,edge,Ink(Accent));
+  mark.Unloaded+=TargetGone;hintLayer.Add(hint);
+ }
+ static Thickness InsertionEdge(bool vertical,bool after){
+  if(vertical)return after?new Thickness(0,0,0,3):new Thickness(0,3,0,0);
+  return after?new Thickness(0,0,3,0):new Thickness(3,0,0,0);
+ }
+ static bool DropAfter(Border tile,Point p,bool vertical){
+  return vertical?p.Y>=tile.ActualHeight/2:p.X>=tile.ActualWidth/2;
  }
  void Hover(XElement g){
  if(hover==g)return;
@@ -264,25 +308,23 @@ partial class Foldspace : Window {
  var parent=dest??root;
  e.Handled=true;away=0;pending=null;
  bool local=moving!=null;
- if(!local&&!e.Data.GetDataPresent(DataFormats.FileDrop)){e.Effects=DragDropEffects.None;return;}
+ if(!local&&!e.Data.GetDataPresent(DataFormats.FileDrop)){e.Effects=DragDropEffects.None;Hover(null);Highlight(null,new Thickness());return;}
  Hover(isGroup?dest:null);
  bool duplicate=local&&parent.Elements("item").Any(x=>x!=moving&&String.Equals(Target(x),Target(moving),StringComparison.OrdinalIgnoreCase));
  e.Effects=duplicate||moving!=null&&moving==anchor?DragDropEffects.None:local?DragDropEffects.Move:DragDropEffects.Link;
+ if(e.Effects==DragDropEffects.None){Highlight(null,new Thickness());return;}
  if(anchor==null){
  if(isGroup)Highlight(b,new Thickness(1));
  else Highlight(null,new Thickness());
  }else{
- Point p=e.GetPosition(b);
- Highlight(b,side?(p.Y<b.ActualHeight/2?new Thickness(0,2,0,0):new Thickness(0,0,0,2)):
- (p.X<b.ActualWidth/2?new Thickness(2,0,0,0):new Thickness(0,0,2,0)));
+ Highlight(b,InsertionEdge(side,DropAfter(b,e.GetPosition(b),side)));
  }
  };
  b.DragLeave+=(s,e)=>{if(mark==b)Highlight(null,new Thickness());if(isGroup&&hover==dest)Hover(null);};
  b.Drop+=(s,e)=>{
  var parent=dest??root;
  e.Handled=true;Hover(null);Highlight(null,new Thickness());pending=null;
- Point p=e.GetPosition(b);
- bool after=side?p.Y>=b.ActualHeight/2:p.X>=b.ActualWidth/2;
+ bool after=DropAfter(b,e.GetPosition(b),side);
  bool local=moving!=null,changed=false;
  if(local)changed=Place(moving,parent,anchor,after);
  else{
@@ -400,6 +442,9 @@ partial class Foldspace : Window {
  if(row.Children.Count==0)row.Children.Add(Heading("  拖入文件或快捷方式",13));
  panel.Children.Add(GroupScroll(Compact(row,3,out itemsView)));DropOnPanel(group);
  fly.Visibility=Visibility.Visible;
+ if(!previewOnly&&moving==null&&hover==null&&SystemParameters.ClientAreaAnimation){
+  fly.Child.Opacity=.55;Fade(fly.Child,1,125);
+ }
  }
  void DropOnPanel(XElement group){
  // The drop target is rebuilt with the group so it never keeps an older destination.
@@ -483,13 +528,49 @@ partial class Foldspace : Window {
   fraction=Double.TryParse((string)root.Attribute("heightRatio"),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out ratio)&&!Double.IsNaN(ratio)?Clamp(ratio,1):.5;
   ArrangeDock();
  }
+ static bool DockSide(double relativeX,bool left){
+  return relativeX < (left?32:-32);
+ }
+ static double SnapHeight(double y,double height,bool fine,ref bool snapped){
+  snapped=!fine&&Math.Abs(y-height/2)<=(snapped?22:11);
+  return snapped?.5:Clamp(y,height)/height;
+ }
+ void CheckInteraction(){
+  bool snap=false;
+  if(SnapHeight(490,1000,false,ref snap)!=.5||SnapHeight(518,1000,false,ref snap)!=.5||
+     SnapHeight(525,1000,false,ref snap)!=.525||SnapHeight(501,1000,true,ref snap)!=.501)
+   throw new Exception("dock snap");
+  if(DockSide(-15,false)||!DockSide(-40,false)||!DockSide(16,true)||DockSide(42,true))
+   throw new Exception("side threshold");
+  var saved=(string)root.Attribute("edgeDelay");
+  root.SetAttributeValue("edgeDelay",null);
+  if(EdgeDelay!=100)throw new Exception("default dwell");
+  root.SetAttributeValue("edgeDelay",0);
+  if(EdgeDelay!=0)throw new Exception("instant dwell");
+  root.SetAttributeValue("edgeDelay",saved);
+  var tile=((StackPanel)sidebar.Content).Children.OfType<Border>().FirstOrDefault(t=>t.Tag!=null);
+  if(tile==null)return;
+  var bounds=tile.RenderSize;
+  foreach(bool vertical in new[]{false,true})foreach(bool after in new[]{false,true}){
+   var point=after?new Point(bounds.Width-1,bounds.Height-1):new Point(1,1);
+   if(DropAfter(tile,point,vertical)!=after)throw new Exception("drop direction");
+   Highlight(tile,InsertionEdge(vertical,after));UpdateLayout();
+   if(hint==null||hint.IsHitTestVisible||tile.RenderSize!=bounds||tile.BorderThickness!=new Thickness())
+    throw new Exception("drop indicator");
+  }
+  Highlight(tile,new Thickness(1));UpdateLayout();
+  Highlight(null,new Thickness());
+  if(hint!=null||mark!=null||hintLayer!=null)throw new Exception("stale drop indicator");
+ }
+ readonly Border centerGuide=new Border{Height=2,Width=46,CornerRadius=new CornerRadius(1),
+  IsHitTestVisible=false,Visibility=Visibility.Collapsed,Margin=new Thickness(9,0,9,0)};
  void MakeGrip(FrameworkElement grip,bool diamond){
-  Point start=new Point();double origin=0;bool changed=false,initialLeft=false;
-  grip.ToolTip=diamond?"拖动调整位置 · 单击固定":"拖动调整位置 · 右键换边";
+  Point start=new Point();double origin=0;bool changed=false,initialLeft=false,snapped=false;
+  grip.ToolTip=(diamond?"拖动调整位置 · 单击固定":"拖动调整位置 · 右键换边")+"\n按住 Shift 拖动可取消居中吸附";
   grip.Cursor=Cursors.SizeAll;
   grip.MouseLeftButtonDown+=(sender,args)=>{
    start=PointToScreen(args.GetPosition(this));initialLeft=dockLeft;
-   origin=fraction;changed=false;pending=null;HidePanel();
+   origin=fraction;changed=snapped=false;pending=null;HidePanel();
    positioning=grip.CaptureMouse();args.Handled=true;
   };
   grip.MouseMove+=(sender,args)=>{
@@ -498,14 +579,18 @@ partial class Foldspace : Window {
    Vector delta=PresentationSource.FromVisual(this).CompositionTarget.TransformFromDevice.Transform(now-start);
    if(!changed&&Math.Abs(delta.Y)<4&&Math.Abs(delta.X)<4)return;
    changed=true;
-   dockLeft=Left+args.GetPosition(this).X<area.Left+area.Width/2;
+   dockLeft=DockSide(Left+args.GetPosition(this).X-area.Left-area.Width/2,dockLeft);
    double offset=origin*Height;
    if(!diamond)offset=Math.Max(46,Math.Min(Height-46,offset));
    else offset=Math.Max(bar.ActualHeight/2,Math.Min(Height-bar.ActualHeight/2,offset));
-   fraction=Clamp(offset+delta.Y,Height)/Height;
+   fraction=SnapHeight(offset+delta.Y,Height,(Keyboard.Modifiers&ModifierKeys.Shift)!=0,ref snapped);
+   centerGuide.HorizontalAlignment=dockLeft?HorizontalAlignment.Left:HorizontalAlignment.Right;
+   centerGuide.Background=Ink(Accent);
+   centerGuide.Visibility=snapped?Visibility.Visible:Visibility.Collapsed;
    ArrangeDock();
   };
   grip.LostMouseCapture+=(sender,args)=>{
+   centerGuide.Visibility=Visibility.Collapsed;
    if(positioning){positioning=false;dockLeft=initialLeft;fraction=origin;ArrangeDock();}
   };
   grip.MouseLeftButtonUp+=(sender,args)=>{
@@ -546,7 +631,9 @@ partial class Foldspace : Window {
  if(!edge){blocked=false;edgeWait.Reset();}
  if(edge&&!blocked){
   Cadence(true);
-  if(!edgeWait.IsRunning)edgeWait.Start();
+  if(!edgeWait.IsRunning||Math.Abs(pos.Y-edgeStartY)>9){
+   edgeStartY=pos.Y;edgeWait.Restart();
+  }
   if(bar.IsVisible||edgeWait.ElapsedMilliseconds>=EdgeDelay)Reveal();
   return;
  }
@@ -576,7 +663,7 @@ partial class Foldspace : Window {
  root=draft??FirstRun.Read(file);
  if(test)root.SetAttributeValue("layout","rail");
  area=SystemParameters.WorkArea;Width=380;Height=area.Height;Left=area.Right-Width;Top=area.Top;
- Title="Foldspace 0.18.1-local";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
+ Title="Foldspace 0.18.2-local";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
  ShowInTaskbar=false;Topmost=true;ShowActivated=false;ResizeMode=ResizeMode.NoResize;
  FontFamily=new FontFamily("Microsoft YaHei UI");UseLayoutRounding=false;SnapsToDevicePixels=true;
  var grid=new Grid();Content=grid;
@@ -591,6 +678,8 @@ partial class Foldspace : Window {
  foreach(var b in new[]{bar,fly}){b.HorizontalAlignment=HorizontalAlignment.Right;b.VerticalAlignment=VerticalAlignment.Center;grid.Children.Add(b);}
  foreach(var part in new[]{bar,fly,handle})part.SizeChanged+=(s,e)=>ArrangeDock();RestoreDock();
  if(previewOnly)return;
+ grid.Children.Add(centerGuide);
+ handle.MouseLeave+=(s,e)=>{edgeWait.Reset();blocked=false;};
  bar.MouseEnter+=(s,e)=>WakeBar();
  bar.PreviewDragEnter+=(s,e)=>WakeBar();
  bar.PreviewMouseWheel+=(s,e)=>{if(!Orbit)Wheel(sidebar,e);};fly.PreviewMouseWheel+=(s,e)=>Wheel(itemsView,e);DropOn(bar,root);Build();if(login)Collapse();else Reveal();away=-65;
@@ -619,6 +708,7 @@ if(!Place(gpt,root,null,false)||!XNode.DeepEquals(root,original))throw new Excep
 if(!Place(new XElement("item",new XAttribute("target","sample")),ai,null,false))throw new Exception("external");
 await CheckOrbitMemory();
 root=sample;Build();groups=root.Elements("group").ToList();
+UpdateLayout();CheckInteraction();
 foreach(var g in groups){
  Expand(g);UpdateLayout();
  var strip=(Grid)((Grid)panel.Children[1]).Children[1];

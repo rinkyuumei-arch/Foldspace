@@ -11,10 +11,11 @@ using System.Diagnostics;
 
 partial class Foldspace {
  readonly Stopwatch edgeWait=new Stopwatch();
+ double edgeStartY;
  bool inSettings;
  bool EnabledOption(string key){return (string)root.Attribute(key)!="false";}
  int EdgeDelay {
-  get{int n;return Int32.TryParse((string)root.Attribute("edgeDelay"),out n)?Math.Max(0,Math.Min(1000,n)):0;}
+  get{int n;return Int32.TryParse((string)root.Attribute("edgeDelay"),out n)?Math.Max(0,Math.Min(1000,n)):100;}
  }
  void Settings(bool test=false,bool intro=false){
   if(inSettings)return;
@@ -116,7 +117,7 @@ partial class Foldspace {
    name.Children.Add(new Image{Source=Symbols.Art("cube"),Width=33,Height=33,HorizontalAlignment=HorizontalAlignment.Left});
    name.Children.Add(Label("Foldspace",21,"#F5E7D0"));
    Side(side,name,Dock.Top);
-   var ver=Label("v0.18.1-local",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
+   var ver=Label("v0.18.2-local",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
    nav.Margin=new Thickness(14,8,7,0);side.Children.Add(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
    for(int i=0;i<tabs.Length;i++){
     int ix=i;
@@ -207,6 +208,7 @@ partial class Foldspace {
     Action show=()=>value.Text=app.EdgeDelay==0?"立即展开":app.EdgeDelay+" 毫秒";
     slider.ValueChanged+=(s,e)=>{Set("edgeDelay",(int)slider.Value);show();};
     show();body.Children.Add(slider);
+    Note("沿边缘滑过时重新计时。调到 0 可立即展开。");
    }else if(page==2){
     RefreshEntries();
    }else if(page==3){
@@ -230,7 +232,7 @@ partial class Foldspace {
     Section("Foldspace   /   折叠空间");Note("本地桌面侧栏，支持应用分组、快捷启动和文件整理。");
     body.Children.Add(Btn("重温开场",()=>Opening(false)));Section("当前配置");Note(app.root.Elements("group").Count()+" 个分组    ·    "+app.root.Descendants("item").Count()+" 个入口");
     Section("使用提示");Note("右键把手打开设置中心。拖动把手调整位置，点击立方体固定侧栏。悬停分组展开内容，用滚轮浏览入口。");
-    Section("恢复偏好默认值");Note("恢复经典竖式、右侧居中、立即展开，开启全屏隐藏和桌面跟随，关闭开机启动。保存后生效，保留分组、入口和整理规则。");
+    Section("恢复偏好默认值");Note("恢复经典竖式、右侧居中、停留 100 毫秒展开，开启全屏隐藏和桌面跟随，关闭开机启动。保存后生效，保留分组、入口和整理规则。");
    }
   }
   void Commit(){

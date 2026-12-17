@@ -166,12 +166,17 @@ partial class Foldspace {
    Shift(Math.Sign(angle),true);
   }
   public void Shift(int amount,bool animate){
-   Goal=(int)Clamp(Goal+amount,Limit);
+   int next=(int)Clamp(Goal+amount,Limit);
+   if(animate&&next==Goal)return;
+   Goal=next;
    double from=(double)GetValue(PhaseProperty);
-   BeginAnimation(PhaseProperty,null);SetValue(PhaseProperty,(double)Goal);
-   if(animate&&SystemParameters.ClientAreaAnimation)
-    BeginAnimation(PhaseProperty,new DoubleAnimation(from,Goal,TimeSpan.FromMilliseconds(265)){
-     EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseInOut},FillBehavior=FillBehavior.Stop});
+   // Replace the animation before updating the base value so fast wheel
+   // reversals don't briefly build tiles at the previous destination.
+   if(animate&&SystemParameters.ClientAreaAnimation&&Math.Abs(from-Goal)>.001)
+    BeginAnimation(PhaseProperty,new DoubleAnimation(from,Goal,TimeSpan.FromMilliseconds(225)){
+     EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop});
+   else BeginAnimation(PhaseProperty,null);
+   SetValue(PhaseProperty,(double)Goal);
   }
  }
  void OrbitBuild(){
