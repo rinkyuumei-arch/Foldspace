@@ -142,8 +142,9 @@ partial class Foldspace : Window {
  }
  static void AddMenu(ContextMenu m,string label,Action action){
  var mi=new MenuItem{Header=label};mi.Click+=(s,e)=>action();m.Items.Add(mi);}
- ContextMenu Menu(XElement item){
- var m=new ContextMenu();
+ ContextMenu Menu(XElement item,ContextMenu existing=null){
+ var m=existing??new ContextMenu();
+ if(m.Items.Count!=0)return m;
  m.Opened+=(s,e)=>{hold=true;pending=null;};m.Closed+=(s,e)=>{hold=false;away=0;};
  if(item!=null){
  if(item.Name=="group")AddMenu(m,"重命名",()=>GroupName(item));
@@ -282,7 +283,9 @@ partial class Foldspace : Window {
  Border Tile(XElement e,bool side){
  bool group=e.Name=="group";
  var stack=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
- var b=new Border{Tag=e,Width=side?62:76,Height=64,CornerRadius=new CornerRadius(11),Child=stack,Background=Brushes.Transparent,Cursor=Cursors.Hand,ToolTip=NameOf(e),ContextMenu=Menu(e)};
+ var b=new Border{Tag=e,Width=side?62:76,Height=64,CornerRadius=new CornerRadius(11),Child=stack,Background=Brushes.Transparent,Cursor=Cursors.Hand,ToolTip=NameOf(e),ContextMenu=new ContextMenu()};
+ // WPF needs a menu on the first right-click. Populate its commands only on demand.
+ b.ContextMenuOpening+=(s,args)=>{Menu(e,b.ContextMenu);};
  var icon=group?null:ReadIcon(Target(e));
  if(icon!=null)stack.Children.Add(AppIcon(icon));
  else{
@@ -382,13 +385,20 @@ partial class Foldspace : Window {
  }
  void Reveal(){
  if(quiet)return;
+  Cadence(true);
  if(Orbit&&sky!=null&&(folding||bar.Visibility!=Visibility.Visible)){
   if(!folding)sky.Opacity=0;
   folding=false;sky.IsHitTestVisible=true;Fade(sky,1,215);
  }
  away=0;bar.Visibility=Visibility.Visible;handle.Opacity=.5;
  }
- void Collapse(){ResetFold();wheelPause=0;pending=null;HidePanel();bar.Visibility=Visibility.Collapsed;handle.Opacity=1;}
+ void Collapse(){ResetFold();wheelPause=0;pending=null;HidePanel();bar.Visibility=Visibility.Collapsed;handle.Opacity=1;edgeWait.Reset();Cadence(false);}
+ void Cadence(bool interactive){
+  var interval=TimeSpan.FromMilliseconds(interactive?40:160);
+  if(timer.Interval==interval)return;
+  timer.Interval=interval;
+  screenTicks=0;
+ }
  bool dockLeft,positioning;
  double fraction=.5;
  static double Clamp(double n,double max){return Math.Max(0,Math.Min(n,max));}
@@ -466,7 +476,7 @@ partial class Foldspace : Window {
   if(inSettings)return;
   if(Orbit&&!positioning&&mirror!=dockLeft)Build();
   if(!hold&&!positioning&&moving==null&&--screenTicks<=0){
-   screenTicks=4;
+   screenTicks=bar.IsVisible?4:1;
    if(EnabledOption("follow")&&follower.Away(hwnd)){SetQuiet(true);return;}
    SetQuiet(EnabledOption("quiet")&&FullScreen.Active(hwnd));
   }
@@ -475,8 +485,9 @@ partial class Foldspace : Window {
  POINT p;if(!GetCursorPos(out p))return;
  var pos=PointFromScreen(new Point(p.x,p.y));
  double x=dockLeft?pos.X:Width-pos.X;bool edge=x>=0&&x<=10&&Math.Abs(pos.Y-handle.Margin.Top-46)<53;
- if(!edge){blocked=false;edgeWait.Reset();}
+ if(!edge){blocked=false;edgeWait.Reset();if(!bar.IsVisible)Cadence(false);}
  if(edge&&!blocked){
+  Cadence(true);
   if(!edgeWait.IsRunning)edgeWait.Start();
   if(bar.IsVisible||edgeWait.ElapsedMilliseconds>=EdgeDelay)Reveal();
   return;
@@ -504,12 +515,16 @@ partial class Foldspace : Window {
  public Foldspace(bool test,bool login){
  if(test)root.SetAttributeValue("layout","rail");
  area=SystemParameters.WorkArea;Width=380;Height=area.Height;Left=area.Right-Width;Top=area.Top;
- Title="Foldspace 0.14.1";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
+ Title="Foldspace 0.14.2";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
  ShowInTaskbar=false;Topmost=true;ShowActivated=false;ResizeMode=ResizeMode.NoResize;
  FontFamily=new FontFamily("Microsoft YaHei UI");UseLayoutRounding=false;SnapsToDevicePixels=true;
  var grid=new Grid();Content=grid;
  handle=new Border{Background=Ink("#E1BD80"),Width=6,Height=92,CornerRadius=new CornerRadius(3),HorizontalAlignment=HorizontalAlignment.Right,Cursor=Cursors.Hand};
  MakeGrip(handle,false);
+ // Input on the handle wakes the sidebar immediately; the slower timer covers the edge margin.
+ handle.MouseEnter+=(s,e)=>{if(!inSettings&&!bar.IsVisible&&!quiet&&!hold&&!positioning){
+  Cadence(true);Tick();
+ }};
  grid.Children.Add(handle);handle.AllowDrop=true;handle.DragOver+=(s,e)=>{Reveal();e.Effects=DragDropEffects.None;e.Handled=true;};
  bar=Box(rail,17);fly=Box(null,17);
  foreach(var b in new[]{bar,fly}){b.HorizontalAlignment=HorizontalAlignment.Right;b.VerticalAlignment=VerticalAlignment.Center;grid.Children.Add(b);}
@@ -524,6 +539,10 @@ partial class Foldspace : Window {
 var ai=root.Elements("group").First(g=>NameOf(g)=="AI");
 var gpt=root.Elements("item").First(g=>NameOf(g)=="GPT");
 var first=ai.Elements().First();
+var lazyMenu=Tile(gpt,true).ContextMenu;
+if(lazyMenu.Items.Count!=0)throw new Exception("eager menu");
+Menu(gpt,lazyMenu);Menu(gpt,lazyMenu);
+if(lazyMenu.Items.Count!=8||(string)((MenuItem)lazyMenu.Items[0]).Header!="移到 · AI")throw new Exception("lazy menu");
 Hover(ai);for(int tick=0;tick<5;tick++)AdvanceHover();
 if(active==ai)throw new Exception("early");
 Hover(null);AdvanceHover();if(active==ai)throw new Exception("cancel");
@@ -677,7 +696,10 @@ foreach(var g in groups){
   root.SetAttributeValue("layout","rail");
  }
  root.SetAttributeValue("theme",prior);Build();Reveal();UpdateLayout();
- Collapse();Reveal();
+ Collapse();
+ if(timer.Interval.TotalMilliseconds!=160)throw new Exception("idle cadence");
+ Reveal();
+ if(timer.Interval.TotalMilliseconds!=40)throw new Exception("active cadence");
  if(bar.Visibility!=Visibility.Visible||fly.Visibility!=Visibility.Collapsed)throw new Exception("visibility failed");
  root.SetAttributeValue("layout","orbit");
  var beforeCenter=new XElement(root);
