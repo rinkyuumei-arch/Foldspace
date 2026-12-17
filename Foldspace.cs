@@ -286,12 +286,12 @@ partial class Foldspace : Window {
  var b=new Border{Tag=e,Width=side?62:76,Height=64,CornerRadius=new CornerRadius(11),Child=stack,Background=Brushes.Transparent,Cursor=Cursors.Hand,ToolTip=NameOf(e),ContextMenu=new ContextMenu()};
  // WPF needs a menu on the first right-click. Populate its commands only on demand.
  b.ContextMenuOpening+=(s,args)=>{Menu(e,b.ContextMenu);};
- var icon=group?null:ReadIcon(Target(e));
- if(icon!=null)stack.Children.Add(AppIcon(icon));
+ var icon=EntryArt(e);
+ if(group)stack.Children.Add(new Image{Source=icon,Width=30,Height=30});
+ else if(icon!=null)stack.Children.Add(AppIcon(icon));
  else{
  var name=NameOf(e);
- if(group)stack.Children.Add(new Image{Source=Symbol(name),Width=30,Height=30});
- else stack.Children.Add(Text(name.Substring(0,1),23,Accent));}
+ stack.Children.Add(Text(name.Substring(0,1),23,Accent));}
  string caption=NameOf(e);
  switch(caption){
  case "Counter-Strike 2": caption="CS2";break;
@@ -515,7 +515,7 @@ partial class Foldspace : Window {
  public Foldspace(bool test,bool login){
  if(test)root.SetAttributeValue("layout","rail");
  area=SystemParameters.WorkArea;Width=380;Height=area.Height;Left=area.Right-Width;Top=area.Top;
- Title="Foldspace 0.15.1";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
+ Title="Foldspace 0.15.2";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
  ShowInTaskbar=false;Topmost=true;ShowActivated=false;ResizeMode=ResizeMode.NoResize;
  FontFamily=new FontFamily("Microsoft YaHei UI");UseLayoutRounding=false;SnapsToDevicePixels=true;
  var grid=new Grid();Content=grid;

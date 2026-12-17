@@ -188,8 +188,10 @@ partial class Foldspace {
    var search=new Grid();search.Children.Add(query);search.Children.Add(hint);tools.Children.Add(search);
    query.TextChanged+=(s,e)=>{hint.Visibility=query.Text.Length==0?Visibility.Visible:Visibility.Hidden;RefreshEntries(true);};
    status.Margin=new Thickness(0,5,0,12);SetupBatch();
-   var left=Pane();left.Width=136;left.Content=folders;left.Margin=new Thickness(0,0,10,0);
-   Side(manager,left,Dock.Left);
+   var column=new DockPanel{Width=142,Margin=new Thickness(0,0,10,0)};
+   Side(manager,column,Dock.Left);
+   manageGroup=Btn("管理分组",GroupActions);Side(column,manageGroup,Dock.Bottom);
+   var left=Pane();left.Content=folders;column.Children.Add(left);
    manager.Children.Add(list);
    list.PreviewDragOver+=(s,e)=>{
     if(dragged==null)return;
@@ -207,15 +209,24 @@ partial class Foldspace {
    selected.Clear();pivot=null;
    if(reset)list.ScrollToTop();
    folders.Children.Clear();rows.Children.Clear();
+   manageGroup.IsEnabled=current!=app.root;manageGroup.Opacity=manageGroup.IsEnabled?1:.45;
    foreach(var g in new[]{app.root}.Concat(app.root.Elements("group"))){
     var button=Btn("",()=>{current=g;query.Clear();RefreshEntries(true);},current==g);
     button.Padding=new Thickness(8,0,8,0);
-    button.Content=new TextBlock{Text=Folder(g)+"   "+g.Elements("item").Count(),TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=94};
+    GroupButton(button,g);
     button.ToolTip=Folder(g);
     button.AllowDrop=true;
-    button.DragOver+=(s,e)=>{e.Handled=true;e.Effects=dragged==null?DragDropEffects.None:DragDropEffects.Move;if(dragged!=null)Paint(button,true);};
+    button.DragOver+=(s,e)=>{
+     bool valid=dragged!=null||(sortingGroup!=null&&g!=app.root&&g!=sortingGroup);
+     e.Handled=true;e.Effects=valid?DragDropEffects.Move:DragDropEffects.None;
+     if(valid)Paint(button,true);
+    };
     button.DragLeave+=(s,e)=>Paint(button,current==g);
-    button.Drop+=(s,e)=>{e.Handled=true;Paint(button,current==g);MoveEntry(g,null,false);};
+    button.Drop+=(s,e)=>{
+     e.Handled=true;Paint(button,current==g);
+     if(sortingGroup!=null)ReorderGroup(sortingGroup,g,e.GetPosition(button).Y>=button.ActualHeight/2);
+     else MoveEntry(g,null,false);
+    };
     folders.Children.Add(button);
    }
    bool search=query.Text.Trim().Length>0;
@@ -238,7 +249,7 @@ partial class Foldspace {
    var grip=Label("□",16,"#A1A7B3");grip.Width=24;grip.Cursor=Cursors.Hand;
    grip.Background=Brushes.Transparent;grip.ToolTip="点击多选，按住拖动框选";
    grip.MouseLeftButtonDown+=(s,e)=>StartBand(e,item);Side(line,grip,Dock.Left);
-   Side(line,new Image{Source=app.ReadIcon(Target(item)),Width=25,Height=25,Margin=new Thickness(0,0,10,0)},Dock.Left);
+   Side(line,new Image{Source=app.EntryArt(item,true),Width=25,Height=25,Margin=new Thickness(0,0,10,0)},Dock.Left);
    var remove=Btn("移除",()=>{
     if(MessageBox.Show(this,"从「"+Folder(item.Parent)+"」移除「"+NameOf(item)+"」？原文件会保留。","移除入口",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes){
      RemoveEntries(new[]{item});
@@ -290,7 +301,8 @@ partial class Foldspace {
    name=name.Trim();path=path.Trim().Trim('"');
    if(name=="")return "请填写名称。";
    if(group){
-    if(new[]{app.root}.Concat(app.root.Elements("group")).Any(g=>String.Equals(Folder(g),name,StringComparison.OrdinalIgnoreCase)))return "已有同名分组。";
+    if(new[]{app.root}.Concat(app.root.Elements("group")).Any(g=>g!=item&&String.Equals(Folder(g),name,StringComparison.OrdinalIgnoreCase)))return "已有同名分组。";
+    if(item!=null){item.SetAttributeValue("name",name);return null;}
     current=new XElement("group",new XAttribute("name",name));app.root.Add(current);return null;
    }
    if(path=="")return "请选择目标文件或填写路径。";
@@ -349,7 +361,7 @@ partial class Foldspace {
    var png=new System.Windows.Media.Imaging.PngBitmapEncoder();png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
    using(var stream=File.Create("entries.local.png"))png.Save(stream);
    var prior=app.root;
-   CheckBatch();
+   CheckPersonalization();CheckBatch();
    app.root=new XElement("layout");current=app.root;
    string a=System.Reflection.Assembly.GetExecutingAssembly().Location,b=System.IO.Path.GetDirectoryName(a);
    if(ApplyEntry(null,"Test",a,false)!=null||ApplyEntry(null,"Duplicate",a,false)==null||ApplyEntry(null,"Demo",b,false)!=null)throw new Exception("add");
@@ -528,11 +540,11 @@ partial class Foldspace {
    if(item==null&&!group){AddPicker();return;}
    var prior=CaptureEntries();
    var panel=new StackPanel{Margin=new Thickness(22)};
-   var dlg=new Window{Title=group?"新建分组":(item==null?"添加到 ":"编辑入口 · ")+Folder(item==null?current:item.Parent),
+   var dlg=new Window{Title=group?(item==null?"新建分组":"编辑分组"):"编辑入口 · "+Folder(item.Parent),
     Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=Background,FontFamily=FontFamily,
     Width=440,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,Content=panel};
    dlg.SourceInitialized+=(s,e)=>MatchCaption(dlg);
-   var name=Field(item==null?"":NameOf(item));var path=Field(item==null?"":Target(item));
+   var name=Field(item==null?"":NameOf(item));var path=Field(group?"":Target(item));
    panel.Children.Add(Label(group?"分组名称":"显示名称"));panel.Children.Add(name);
    if(!group){
     panel.Children.Add(Label("目标文件或文件夹"));
@@ -544,6 +556,7 @@ partial class Foldspace {
      if(String.IsNullOrWhiteSpace(name.Text))name.Text=System.IO.Path.GetFileNameWithoutExtension(path.Text);
     }),Dock.Right);pick.Children.Add(path);
    }
+   var acceptArt=ArtEditor(dlg,panel,name,path,item,group);
    var error=Label("",12,"#FFBEAC");panel.Children.Add(error);
    var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,14,0,0)};
    panel.Children.Add(buttons);
@@ -551,9 +564,21 @@ partial class Foldspace {
    var ok=Btn("确定",()=>{
     string problem=ApplyEntry(item,name.Text,path.Text,group);
     if(problem!=null){error.Text=problem;return;}
+    acceptArt(item??current);
     dlg.DialogResult=true;
    },true);ok.IsDefault=true;buttons.Children.Add(ok);
    dlg.Loaded+=(s,e)=>name.Focus();
+   if(testing)dlg.Loaded+=(s,e)=>{
+    panel.Background=Background;
+    panel.Children.OfType<System.Windows.Controls.Primitives.UniformGrid>().Single().Children.OfType<Button>()
+     .Single(b=>(string)b.ToolTip=="星轨").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    dlg.UpdateLayout();
+    var bmp=new System.Windows.Media.Imaging.RenderTargetBitmap((int)dlg.ActualWidth,(int)dlg.ActualHeight,96,96,PixelFormats.Pbgra32);
+    bmp.Render(panel);
+    var png=new System.Windows.Media.Imaging.PngBitmapEncoder();png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+    using(var stream=File.Create("group-editor.local.png"))png.Save(stream);
+    ok.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   };
    if(dlg.ShowDialog()==true){Remember(prior);if(item==null)query.Clear();RefreshEntries(item==null);if(item==null&&!group)list.ScrollToBottom();}
   }
  }

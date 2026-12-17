@@ -26,6 +26,23 @@ static class Symbols {
    Action<string> stroke=p=>dc.DrawGeometry(null,gold,Geometry.Parse(p));
    Action<string> detail=p=>dc.DrawGeometry(null,light,Geometry.Parse(p));
    switch(name){
+   case "星轨":
+    dc.DrawEllipse(null,gold,new Point(16,16),11,11);
+    dc.DrawEllipse(null,light,new Point(16,16),6,6);
+    Star(dc,24,8,5,Ivory);Star(dc,16,16,3,Gold);break;
+   case "月相":
+    stroke("M17,4 A12,12 0 1 0 28,20 A11,11 0 0 1 17,4 Z");
+    Star(dc,23,10,5,Ivory);break;
+   case "创作":
+    stroke("M5,27 L10,13 25,4 28,7 19,22 Z M10,13 L19,22");
+    detail("M5,27 L12,20 M20,8 L24,12 M16,28 H28");break;
+   case "音乐":
+    stroke("M11,23 V8 L26,4 V20 M11,13 L26,9");
+    dc.DrawEllipse(null,light,new Point(7,24),4,3);
+    dc.DrawEllipse(null,light,new Point(22,21),4,3);break;
+   case "长剑":
+    stroke("M12,18 L22,5 28,4 27,10 14,20 M7,14 L18,25 M11,21 L5,27");
+    detail("M15,17 L24,8 M4,25 L7,28");break;
    case "游戏":
     stroke("M11,8 Q6,7 4.5,14 L2.8,22 Q2,29 8,25 L12,21 H20 L24,25 Q30,29 29.2,22 L27.5,14 Q26,7 21,8 Q16,10 11,8Z");
     detail("M7.5,15 H13 M10.25,12.25 V17.75");

@@ -105,7 +105,7 @@ partial class Foldspace {
    name.Children.Add(new Image{Source=Symbols.Art("cube"),Width=33,Height=33,HorizontalAlignment=HorizontalAlignment.Left});
    name.Children.Add(Label("Foldspace",21,"#F5E7D0"));
    Side(side,name,Dock.Top);
-   var ver=Label("v0.15.1    /    本地运行",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
+   var ver=Label("v0.15.2    /    本地运行",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
    nav.Margin=new Thickness(14,8,7,0);side.Children.Add(nav);
    for(int i=0;i<tabs.Length;i++){
     int ix=i;
@@ -222,6 +222,7 @@ partial class Foldspace {
     if(loginError==null&&login!=initialLogin){LoginShortcut.Set(LoginShortcut.Location,login);changed=true;}
     var draft=Draft();
     if(!XNode.DeepEquals(draft,live.root)){
+     app.SaveArt(draft,file);
      FirstRun.Save(file,draft);live.root=draft;
     }
     DialogResult=true;
