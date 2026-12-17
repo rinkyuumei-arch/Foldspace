@@ -24,7 +24,7 @@ partial class Foldspace : Window {
  [StructLayout(LayoutKind.Sequential)] struct POINT { public int x,y; }
  internal static string LayoutPath {get;private set;}
  static string file {get{return LayoutPath;}}
- XElement root=XElement.Load(file),active;
+ XElement root=FirstRun.Read(file),active;
  Dictionary<string,ImageSource> icons=new Dictionary<string,ImageSource>();
  StackPanel rail=new StackPanel(),panel=new StackPanel();
  Border bar,fly,handle;
@@ -175,8 +175,8 @@ partial class Foldspace : Window {
  hold=false;
  }
  void Save(){
- try{root.Save(file+".new");File.Replace(file+".new",file,file+".bak");}
- catch(Exception ex){MessageBox.Show("保存失败："+ex.Message);root=XElement.Load(file);}
+ try{FirstRun.Save(file,root);}
+ catch(Exception ex){MessageBox.Show("保存失败："+ex.Message);try{root=FirstRun.Read(file);}catch{MessageBox.Show("磁盘布局不可读，当前更改仅保留在内存中。");}}
  Build();Reveal();
  }
  XElement moving,hover;
@@ -504,7 +504,7 @@ partial class Foldspace : Window {
  public Foldspace(bool test,bool login){
  if(test)root.SetAttributeValue("layout","rail");
  area=SystemParameters.WorkArea;Width=380;Height=area.Height;Left=area.Right-Width;Top=area.Top;
- Title="Foldspace 0.14";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
+ Title="Foldspace 0.14.1";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
  ShowInTaskbar=false;Topmost=true;ShowActivated=false;ResizeMode=ResizeMode.NoResize;
  FontFamily=new FontFamily("Microsoft YaHei UI");UseLayoutRounding=false;SnapsToDevicePixels=true;
  var grid=new Grid();Content=grid;
@@ -702,7 +702,8 @@ foreach(var g in groups){
  try{
  string program=AppDomain.CurrentDomain.BaseDirectory;
  LayoutPath=FirstRun.Resolve(program,test?Path.Combine(program,"test.local"):Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
- FirstRun.Ensure(LayoutPath);
+ var recovery=FirstRun.Ensure(LayoutPath);
+ if(recovery!=null&&!test)MessageBox.Show(recovery,"Foldspace");
  var app=new Application();if(test)app.DispatcherUnhandledException+=(sender,err)=>{File.WriteAllText("test.log",err.Exception.ToString());err.Handled=true;app.Shutdown(1);};app.Run(new Foldspace(test,args.Contains("--login")));}
  catch(Exception e){if(test)File.WriteAllText("test.log",e.ToString());else MessageBox.Show(e.Message,"Foldspace");}
  }}

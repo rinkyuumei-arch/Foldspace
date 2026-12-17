@@ -105,7 +105,7 @@ public sealed class ArrivalQueue {
     }
 
     public static void Protect(Dictionary<string,string> ready,string dir,string layout){
-        var targets=new HashSet<string>(XElement.Load(layout).Descendants("item").Select(x=>(string)x.Attribute("target")),StringComparer.OrdinalIgnoreCase);
+        var targets=new HashSet<string>(FirstRun.Read(layout).Descendants("item").Select(x=>(string)x.Attribute("target")),StringComparer.OrdinalIgnoreCase);
         foreach(string name in ready.Keys.ToArray()){
             string path=Path.Combine(dir,name);
             if(targets.Contains(path)||Stamp(path)!=ready[name])ready.Remove(name);

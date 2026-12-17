@@ -6,7 +6,7 @@ $desk=(New-Item -ItemType Directory -Path "$base\desktop").FullName
 $db=[Snapshots]::new($desk,"$base\archive")
 $icons=[System.Xml.Linq.XElement]::Parse("<icons manual='true'><icon path='$desk\a.pdf' x='4' y='25'/><icon path='$desk\b.png' x='50' y='60'/></icons>")
 $layout="$base\layout.xml"
-Set-Content $layout "<layout><item target='$desk\pin.pdf'/></layout>" -Encoding utf8
+Set-Content $layout "<layout><item name='pin' target='$desk\pin.pdf'/></layout>" -Encoding utf8
 $r=[WatchRules]::new(2,'pdf .PNG','skip.pdf')
 $q=[ArrivalQueue]::new()
 $t=[datetime]::UtcNow

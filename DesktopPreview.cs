@@ -12,6 +12,7 @@ using System.Windows.Data;
 
 public static class DesktopPreview {
     public class Entry {
+        internal string Stamp;
         public string Source {get;set;}
         public string Name {get;set;}
         public string Category {get;set;}
@@ -89,7 +90,13 @@ public static class DesktopPreview {
                 if(!Local(dir)) throw new IOException();
                 foreach(string path in Directory.EnumerateFileSystemEntries(dir)) {
                     var row=new Entry{Source=source,Name=Path.GetFileName(path),Category="待确认"};
-                    try { Inspect(row,path); }
+                    try {
+                        Inspect(row,path);
+                        if(Eligible(row)){
+                            row.Stamp=ArrivalQueue.Stamp(path);
+                            if(row.Stamp==""){row.Category="跳过";row.Reason="空文件、临时文件或状态已变化";}
+                        }
+                    }
                     catch(Exception) { row.Category="待确认"; row.Reason="无法读取属性或快捷方式"; }
                     rows.Add(row);
                 }
@@ -171,7 +178,7 @@ public static class DesktopPreview {
                             if(Snapshots.Matches(wanted,actual))break;
                             if(i==2||i==8)view.Read(wanted);
                         }
-                        db.Complete(batch,actual);
+                        await Task.Run(()=>db.Complete(batch,actual));
                     }
                     MessageBox.Show(win,"文件已归位，图标坐标核对通过。");
                 } else {
@@ -179,7 +186,7 @@ public static class DesktopPreview {
                     if(selected.Length==0||selected.Any(x=>!Eligible(x))){
                         MessageBox.Show(win,"请只选择有分类建议的个人文件。可按 Ctrl 多选。");return;
                     }
-                    var layout=XElement.Load(Foldspace.LayoutPath);
+                    var layout=FirstRun.Read(Foldspace.LayoutPath);
                     string desk=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
                     if(selected.Any(x=>layout.Descendants("item").Any(el=>String.Equals((string)el.Attribute("target"),Path.Combine(desk,x.Name),StringComparison.OrdinalIgnoreCase))))
                         throw new IOException("选中项包含侧栏正在使用的路径，请取消选择该项。");

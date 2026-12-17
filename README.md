@@ -22,6 +22,7 @@ Foldspace 是一款本地运行的 Windows 桌面侧栏。把常用应用直接�
 **拖入侧栏只添加入口。确认桌面整理或开启自动模式会移动真实文件。** 默认手动，建议先用无关紧要的文件试用。自动模式限个人桌面上新出现且符合规则的文档和媒体。未知项目留在原地。识别与监测在本机完成，无需 AI 服务。
 
 - 右键 → 桌面整理与复原。整理前记录路径和校验值，可逐批撤销。重名、文件缺失或内容变化会阻止复原，移动也可能让其他程序里的旧路径失效。
+- 布局丢失或损坏时，如果 .bak 通过结构校验，程序会从备份恢复并保留损坏原件。中断的整理或复原优先处理，请先选择「复原上次整理」。遇到冲突请保留两处文件，核对后再试。
 - 新用户配置在 `%LOCALAPPDATA%\Foldspace`。布局为 `layout.xml`，规则为 `rules.xml`。升级旧版时保留程序旁的布局文件，程序优先读取它。
 - **Snapshots 文件夹存放归档原件，不能当缓存清理。** 卸载前先复原或取回文件，再关闭开机启动。快照不能代替独立备份。
 - 请勿在公开反馈中附带原始配置、归档或未经遮挡的个人路径。
@@ -39,6 +40,6 @@ Foldspace 是一款本地运行的 Windows 桌面侧栏。把常用应用直接�
 .\Foldspace.exe --test
 ```
 
-界面自测会生成本地截图和日志。单项测试见 `VerifyFirstRun.ps1`、`Verify.ps1`、`VerifyAuto.ps1` 和 `VerifyEvents.ps1`。文件测试会创建独立的模拟目录。运行 `package.ps1` 可构建压缩包，输出到 `dist`。
+界面自测会生成本地截图和日志。单项测试见 `VerifyFirstRun.ps1`、`Verify.ps1`、`VerifyAuto.ps1` 和 `VerifyEvents.ps1`。文件测试会创建独立的模拟目录。安全回归测试见 `VerifySafety.ps1`。运行 `package.ps1` 可构建压缩包，输出到 `dist`。
 
 欢迎在 [Issues](https://github.com/rinkyuumei-arch/Foldspace/issues) 留下 Windows 版本、屏幕缩放比例、操作步骤与预期结果。

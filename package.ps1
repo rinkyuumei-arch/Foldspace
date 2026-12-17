@@ -1,6 +1,6 @@
 ﻿# Build from an explicit source list. Never archive the working tree.
 $ErrorActionPreference='Stop'
-$version='0.14.0-beta.1'
+$version='0.14.1-local'
 $source=$PSScriptRoot
 $stage=Join-Path ([IO.Path]::GetTempPath()) ("Foldspace-build-"+[guid]::NewGuid().ToString('N'))
 $bin=Join-Path $stage 'app'

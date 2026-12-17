@@ -13,8 +13,52 @@ internal static class FirstRun {
         return Path.Combine(userData,"Foldspace","layout.xml");
     }
 
-    public static void Ensure(string path){
-        if(File.Exists(path))return;
+    static void Validate(XElement layout){
+        if(layout.Name!="layout"||layout.Descendants().Any(n=>
+            String.IsNullOrWhiteSpace((string)n.Attribute("name"))||
+            (n.Name=="item" ? n.HasElements||String.IsNullOrWhiteSpace((string)n.Attribute("target"))
+                            : n.Name!="group"||n.Parent!=layout)))
+            throw new InvalidDataException("布局结构不完整。");
+    }
+    public static XElement Read(string path){
+        var settings=new System.Xml.XmlReaderSettings{DtdProcessing=System.Xml.DtdProcessing.Prohibit,MaxCharactersInDocument=8388608};
+        using(var input=File.OpenRead(path))
+        using(var reader=System.Xml.XmlReader.Create(input,settings)){
+            var layout=XElement.Load(reader);
+            Validate(layout);
+            return layout;
+        }
+    }
+    static void Write(string path,XElement layout,string backup){
+        Validate(layout);
+        string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+            layout.Save(output);output.Flush(true);
+        }
+        Read(temp);
+        if(backup==null)File.Move(temp,path);
+        else File.Replace(temp,path,backup);
+    }
+    public static void Save(string path,XElement layout){
+        Read(path); // Never rotate an unreadable file into the last good backup.
+        Write(path,layout,path+".bak");
+    }
+    public static string Ensure(string path){
+        bool exists=File.Exists(path);
+        if(exists){
+            try{Read(path);return null;}
+            catch(System.Xml.XmlException){}
+            catch(InvalidDataException){}
+        }
+        if(File.Exists(path+".bak")){
+            XElement backup;
+            try{backup=Read(path+".bak");}
+            catch(Exception ex){throw new IOException("布局和备份均无法读取，已保留原文件。\n"+path,ex);}
+            string damaged=exists?path+".damaged-"+Guid.NewGuid().ToString("N"):null;
+            Write(path,backup,damaged);
+            return "已从上次有效的布局备份恢复。最近一次改动可能未保留。\n"+(damaged??path);
+        }
+        if(exists)throw new InvalidDataException("布局损坏且没有可用备份，已保留原文件。\n"+path);
         if(File.Exists(path+".bak")||File.Exists(path+".new"))
             throw new IOException("检测到旧配置的备份或未完成的保存。请先检查并恢复布局文件。\n"+path);
         Directory.CreateDirectory(Path.GetDirectoryName(path));
@@ -28,6 +72,7 @@ internal static class FirstRun {
             try{File.Move(temp,path);}
             catch(IOException){if(!File.Exists(path))throw;}
         }finally{if(File.Exists(temp))File.Delete(temp);}
+        return null;
     }
 
     static readonly string[][] groups={

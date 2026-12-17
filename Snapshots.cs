@@ -28,41 +28,75 @@ public sealed class Snapshots {
     }
     static string Fingerprint(string path) {
         var f=new FileInfo(path);
-        if((f.Attributes&(FileAttributes.Directory|FileAttributes.System|FileAttributes.Hidden|FileAttributes.ReparsePoint|FileAttributes.ReadOnly|FileAttributes.Offline))!=0)
+        if((f.Attributes&(FileAttributes.Directory|FileAttributes.System|FileAttributes.Hidden|FileAttributes.ReparsePoint|FileAttributes.ReadOnly|FileAttributes.Offline|FileAttributes.Temporary))!=0)
             throw new IOException("文件属性不允许移动："+f.Name);
         using(var input=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read))
         using(var sha=SHA256.Create())
             return f.LastWriteTimeUtc.Ticks+"-"+f.Length+"-"+BitConverter.ToString(sha.ComputeHash(input));
     }
     static bool Same(string a,string b) {return String.Equals(a,b,StringComparison.OrdinalIgnoreCase);}
+    static bool Pending(string batch){
+        return File.Exists(Path.Combine(batch,"restoring"))||
+            (File.Exists(Path.Combine(batch,"moving"))&&!File.Exists(Path.Combine(batch,"archived")));
+    }
+    static void Mark(string batch,string state){
+        using(var flag=File.Open(Path.Combine(batch,state),FileMode.CreateNew,FileAccess.Write))flag.Flush(true);
+    }
     public string Latest() {
         Plain(store);
         if(!Directory.Exists(store))return null;
-        return Directory.GetDirectories(store).Where(d=>File.Exists(Path.Combine(d,"snapshot.xml"))&&!File.Exists(Path.Combine(d,"restored")))
-            .OrderByDescending(d=>d).FirstOrDefault();
+        // A new plan can be abandoned before the first move. Legacy batches have no plan marker.
+        return Directory.GetDirectories(store).Where(d=>File.Exists(Path.Combine(d,"snapshot.xml"))&&!File.Exists(Path.Combine(d,"restored"))
+            &&(!File.Exists(Path.Combine(d,"planned"))||File.Exists(Path.Combine(d,"moving"))||File.Exists(Path.Combine(d,"restoring"))))
+            .OrderByDescending(Pending).ThenByDescending(d=>d).FirstOrDefault();
     }
     public XElement Load(string batch) {
+        if(!Same(Path.GetDirectoryName(Path.GetFullPath(batch)),Path.GetFullPath(store).TrimEnd(Path.DirectorySeparatorChar)))
+            throw new IOException("快照不在当前归档目录。");
         Plain(batch);
-        var snap=XElement.Load(Path.Combine(batch,"snapshot.xml"));
+        string log=Path.Combine(batch,"snapshot.xml");
+        if((File.GetAttributes(log)&FileAttributes.ReparsePoint)!=0)throw new IOException("无法读取重定向的快照。");
+        XElement snap;
+        using(var input=File.OpenRead(log))
+        using(var reader=System.Xml.XmlReader.Create(input,new System.Xml.XmlReaderSettings{
+            DtdProcessing=System.Xml.DtdProcessing.Prohibit,MaxCharactersInDocument=16777216}))
+            snap=XElement.Load(reader);
         if(!Same(desktop,(string)snap.Attribute("desktop")))throw new IOException("桌面路径已发生变化。");
+        var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if(snap.Name!="snapshot"||!snap.HasElements)throw new InvalidDataException("快照为空或格式错误。");
+        foreach(var f in snap.Elements()){
+            string name=(string)f.Attribute("name"),group=(string)f.Attribute("group");
+            var icon=f.Element("icon");
+            int coord;
+            if(f.Name!="file"||!names.Add(name)||!DesktopPreview.Eligible(new DesktopPreview.Entry{Source="个人",Category=group})||
+                icon==null||!Same((string)icon.Attribute("path"),Child(desktop,name))||
+                !Int32.TryParse((string)icon.Attribute("x"),out coord)||!Int32.TryParse((string)icon.Attribute("y"),out coord)||
+                String.IsNullOrWhiteSpace((string)f.Attribute("signature")))
+                throw new InvalidDataException("快照条目不完整或重复。");
+        }
         return snap;
     }
     public string Prepare(DesktopPreview.Entry[] entries,XElement icons) {
         Plain(desktop);Plain(store);
+        string previous=Latest();
+        if(previous!=null&&Pending(previous))throw new IOException("有中断的整理或复原，请先完成「复原上次整理」。");
         if(!(bool)icons.Attribute("manual"))throw new IOException("桌面自动排列已启用，无法保证坐标复原。");
         var snap=new XElement("snapshot",new XAttribute("desktop",desktop),new XAttribute("time",DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
         var fresh=DesktopPreview.Scan(desktop,desktop);
         foreach(var e in entries) {
-            if(!DesktopPreview.Eligible(e)||!fresh.Any(x=>x.Name==e.Name&&x.Category==e.Category))throw new IOException("分类变化，请重新扫描。");
+            if(!DesktopPreview.Eligible(e)||String.IsNullOrEmpty(e.Stamp)||!fresh.Any(x=>x.Name==e.Name&&x.Category==e.Category&&x.Stamp==e.Stamp))
+                throw new IOException("文件或分类已变化，请重新扫描。");
             string path=Child(desktop,e.Name);
             var icon=icons.Elements().SingleOrDefault(x=>Same(path,(string)x.Attribute("path")));
             if(icon==null)throw new IOException("无法读取图标坐标："+e.Name);
             snap.Add(new XElement("file",new XAttribute("name",e.Name),new XAttribute("group",e.Category),
                 new XAttribute("signature",Fingerprint(path)),new XElement(icon)));
+            if(ArrivalQueue.Stamp(path)!=e.Stamp)throw new IOException("建立快照时文件已变化。");
         }
         if(!snap.HasElements)throw new IOException("没有可整理的项目。");
         string batch=Path.Combine(store,DateTime.UtcNow.ToString("yyyyMMddHHmmssfffffff")+"-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(batch);
+        Mark(batch,"planned");
         string log=Path.Combine(batch,"snapshot.xml");
         using(var output=new FileStream(log+".tmp",FileMode.CreateNew,FileAccess.Write)){
             snap.Save(output);output.Flush(true);
@@ -74,6 +108,8 @@ public sealed class Snapshots {
     public XElement Transfer(string batch,bool undo) {
         Plain(desktop);
         var snap=Load(batch);
+        if(File.Exists(Path.Combine(batch,"restored"))||(!undo&&new[]{"moving","archived","restoring"}.Any(n=>File.Exists(Path.Combine(batch,n)))))
+            throw new IOException("该批次不能重复执行。");
         var positions=new XElement("icons");
         var moves=new List<Action>();
         foreach(var f in snap.Elements("file")) {
@@ -86,30 +122,58 @@ public sealed class Snapshots {
             string src=here?original:saved,dst=here?saved:original;
             string signature=(string)f.Attribute("signature");
             if(Fingerprint(src)!=signature)throw new IOException("内容或修改时间已变化："+name);
-            if(here==undo)continue;
+            if(here==undo){
+                if(!undo)throw new IOException("归档位置已有文件："+name);
+                continue;
+            }
             var icon=new XElement(f.Element("icon"));
             icon.SetAttributeValue("path",original);
             positions.Add(icon);
             moves.Add(()=>{
+                Plain(desktop);Plain(batch);Plain(dir);
                 if(!undo)Directory.CreateDirectory(dir);
                 Plain(dir);
                 if(Fingerprint(src)!=signature)throw new IOException("文件发生变化："+name);
                 File.Move(src,dst);
             });
         }
+        if(!undo)Mark(batch,"moving");
+        else if(!File.Exists(Path.Combine(batch,"restoring"))){
+            // Persist the subset that actually needs moving before attempting the first undo.
+            string pending=Path.Combine(batch,"restoring."+Guid.NewGuid().ToString("N")+".tmp");
+            using(var output=new FileStream(pending,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                positions.Save(output);output.Flush(true);
+            }
+            File.Move(pending,Path.Combine(batch,"restoring"));
+        }
         foreach(var move in moves)move();
+        if(!undo)Mark(batch,"archived");
         return positions;
     }
     public XElement Positions(string batch) {
-        return new XElement("icons",Load(batch).Elements("file").Select(f=>new XElement("icon",
+        var icons=new XElement("icons",Load(batch).Elements("file").Select(f=>new XElement("icon",
             new XAttribute("path",Child(desktop,(string)f.Attribute("name"))),f.Element("icon").Attribute("x"),f.Element("icon").Attribute("y"))));
+        string pending=Path.Combine(batch,"restoring");
+        if(!File.Exists(pending))return icons;
+        var subset=XElement.Load(pending);
+        if(subset.Name!="icons"||!Matches(subset,icons))throw new InvalidDataException("复原记录与快照不一致。");
+        return subset;
     }
     public static bool Matches(XElement expected,XElement actual) {
         return expected.Elements().All(e=>actual.Elements().Any(a=>Same((string)a.Attribute("path"),(string)e.Attribute("path"))
             &&(int)a.Attribute("x")== (int)e.Attribute("x")&&(int)a.Attribute("y")== (int)e.Attribute("y")));
     }
     public void Complete(string batch,XElement actual) {
+        Plain(desktop);
+        var snap=Load(batch);
+        if(!File.Exists(Path.Combine(batch,"restoring")))throw new IOException("未开始复原。");
+        foreach(var f in snap.Elements("file")){
+            string name=(string)f.Attribute("name"),dir=Child(batch,(string)f.Attribute("group"));
+            Plain(dir);
+            if(File.Exists(Child(dir,name))||Fingerprint(Child(desktop,name))!=(string)f.Attribute("signature"))
+                throw new IOException("文件复核失败，保留复原记录："+name);
+        }
         if(!Matches(Positions(batch),actual))throw new IOException("坐标未完全恢复。请检查自动排列和显示设置后重试。");
-        using(File.Open(Path.Combine(batch,"restored"),FileMode.CreateNew)){}
+        Mark(batch,"restored");
     }
 }
