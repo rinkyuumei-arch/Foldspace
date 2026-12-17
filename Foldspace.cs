@@ -147,7 +147,10 @@ partial class Foldspace : Window {
  if(m.Items.Count!=0)return m;
  m.Opened+=(s,e)=>{hold=true;pending=null;};m.Closed+=(s,e)=>{hold=false;away=0;};
  if(item!=null){
- if(item.Name=="group")AddMenu(m,"重命名",()=>GroupName(item));
+ if(item.Name=="group"){
+  AddMenu(m,"更换分组图标…",()=>QuickIcon(item,file));
+  AddMenu(m,"重命名",()=>GroupName(item));
+ }
  else{
  foreach(var g in new[]{root}.Concat(root.Elements("group"))){
  var dest=g;if(dest==item.Parent)continue;
@@ -515,7 +518,7 @@ partial class Foldspace : Window {
  public Foldspace(bool test,bool login){
  if(test)root.SetAttributeValue("layout","rail");
  area=SystemParameters.WorkArea;Width=380;Height=area.Height;Left=area.Right-Width;Top=area.Top;
- Title="Foldspace 0.15.2";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
+ Title="Foldspace 0.15.3";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
  ShowInTaskbar=false;Topmost=true;ShowActivated=false;ResizeMode=ResizeMode.NoResize;
  FontFamily=new FontFamily("Microsoft YaHei UI");UseLayoutRounding=false;SnapsToDevicePixels=true;
  var grid=new Grid();Content=grid;
@@ -537,6 +540,7 @@ partial class Foldspace : Window {
  await System.Threading.Tasks.Task.Delay(150); var groups=root.Elements("group").ToList();
  var sample=root;root=XElement.Parse("<layout><item name='GPT' target='mock'/><group name='AI'><item name='Demo' target='demo'/></group></layout>");var original=new XElement(root);
 var ai=root.Elements("group").First(g=>NameOf(g)=="AI");
+CheckQuickIcon(ai);
 var gpt=root.Elements("item").First(g=>NameOf(g)=="GPT");
 var first=ai.Elements().First();
 var lazyMenu=Tile(gpt,true).ContextMenu;

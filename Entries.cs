@@ -556,7 +556,7 @@ partial class Foldspace {
      if(String.IsNullOrWhiteSpace(name.Text))name.Text=System.IO.Path.GetFileNameWithoutExtension(path.Text);
     }),Dock.Right);pick.Children.Add(path);
    }
-   var acceptArt=ArtEditor(dlg,panel,name,path,item,group);
+   var acceptArt=ArtEditor(app,dlg,panel,name,path,item,group);
    var error=Label("",12,"#FFBEAC");panel.Children.Add(error);
    var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,14,0,0)};
    panel.Children.Add(buttons);

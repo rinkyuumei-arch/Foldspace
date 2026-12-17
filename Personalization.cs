@@ -58,7 +58,80 @@ partial class Foldspace {
   return editor?Symbols.Art(symbol):Symbol(symbol);
  }
 
+ void QuickIcon(XElement group,string location,Action<Window> onReady=null){
+  if(inSettings||group.Parent!=root||group.Name!="group")return;
+  inSettings=true;pending=null;edgeWait.Reset();
+  var before=artwork.Keys.ToArray();
+  try{
+   var draft=new XElement(root);
+   var target=draft.Elements("group").ElementAt(group.ElementsBeforeSelf("group").Count());
+   if(!Center.PickIcon(this,target,onReady)||XNode.DeepEquals(target,group))return;
+   SaveArt(draft,location);
+   FirstRun.Save(location,draft);
+   group.SetAttributeValue("symbol",(string)target.Attribute("symbol"));
+   group.SetAttributeValue("art",(string)target.Attribute("art"));
+   bool expanded=active==group;
+   Build();Reveal();if(expanded)Expand(group);
+  }catch(Exception ex){
+   if(onReady!=null)throw;
+   MessageBox.Show(this,ex.Message,"更换分组图标失败");
+  }finally{
+   foreach(var k in artwork.Keys.Except(before).ToArray())
+    if(k!=(string)group.Attribute("art"))artwork.Remove(k);
+   inSettings=false;hold=false;away=0;
+  }
+ }
+ void CheckQuickIcon(XElement group){
+  var menu=Menu(group);
+  if((string)((MenuItem)menu.Items[0]).Header!="更换分组图标…")throw new Exception("quick icon menu");
+  var temp=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".xml");
+  var original=new XElement(root);
+  Action<Window> select=win=>{
+   var panel=(StackPanel)win.Content;
+   var grid=panel.Children.OfType<System.Windows.Controls.Primitives.UniformGrid>().Single();
+   grid.Children.OfType<Button>().Single(b=>(string)b.ToolTip=="星轨").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+  };
+  try{
+   root.Save(temp);
+   QuickIcon(group,temp,win=>{select(win);win.Close();});
+   if(!XNode.DeepEquals(original,root)||File.Exists(temp+".bak"))throw new Exception("quick cancel");
+   QuickIcon(group,temp,win=>{
+    select(win);win.UpdateLayout();
+    var panel=(StackPanel)win.Content;
+    var shot=new RenderTargetBitmap((int)win.ActualWidth,(int)win.ActualHeight,96,96,PixelFormats.Pbgra32);
+    shot.Render(panel);
+    var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(shot));
+    using(var stream=File.Create("quick-icon.local.png"))encoder.Save(stream);
+    panel.Children.OfType<StackPanel>().Last().Children.OfType<Button>().Single(b=>b.IsDefault).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   });
+   if((string)group.Attribute("symbol")!="星轨"||!XNode.DeepEquals(FirstRun.Read(temp),root))throw new Exception("quick save");
+   QuickIcon(group,temp,win=>{
+    var panel=(StackPanel)win.Content;
+    var buttons=panel.Children.OfType<StackPanel>().SelectMany(p=>p.Children.OfType<Button>()).ToArray();
+    buttons.Single(b=>(string)b.Content=="恢复默认").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    buttons.Single(b=>b.IsDefault).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   });
+   if(!XNode.DeepEquals(original,root)||!XNode.DeepEquals(original,FirstRun.Read(temp)))throw new Exception("quick reset");
+  }finally{File.Delete(temp);File.Delete(temp+".bak");}
+ }
  sealed partial class Center {
+  internal static bool PickIcon(Foldspace owner,XElement group,Action<Window> onReady){
+   var panel=new StackPanel{Margin=new Thickness(22),Background=Ink("#191C22")};
+   var dlg=new Window{Owner=owner,Title="更换分组图标  /  "+NameOf(group),Width=440,
+    WindowStartupLocation=WindowStartupLocation.CenterScreen,Background=panel.Background,
+    FontFamily=new FontFamily("Microsoft YaHei UI"),ResizeMode=ResizeMode.NoResize,
+    SizeToContent=SizeToContent.Height,Content=panel,ShowInTaskbar=false};
+   dlg.SourceInitialized+=(s,e)=>MatchCaption(dlg);
+   panel.Children.Add(Label(NameOf(group),18,"#F7F3EA"));
+   var apply=ArtEditor(owner,dlg,panel,null,null,group,true);
+   panel.Children.Add(Label("选择内置图标，或导入 PNG、ICO 图片。",12,"#B9BFCA"));
+   var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,18,0,0)};
+   panel.Children.Add(actions);
+   var cancel=Btn("取消",dlg.Close);cancel.IsCancel=true;actions.Children.Add(cancel);
+   var ok=Btn("应用",()=>{apply(group);dlg.DialogResult=true;},true);ok.IsDefault=true;actions.Children.Add(ok);
+   if(onReady!=null)dlg.Loaded+=(s,e)=>onReady(dlg);
+   return dlg.ShowDialog()==true;
+  }
   void CheckPersonalization(){
    var prior=app.root;
    app.root=XElement.Parse("<layout><group name='A'><item name='A1' target='one'/><item name='A2' target='two'/></group><group name='B'><item name='B1' target='ONE'/></group></layout>");
@@ -165,7 +238,7 @@ partial class Foldspace {
    menu.IsOpen=true;
   }
 
-  Action<XElement> ArtEditor(Window dlg,StackPanel panel,TextBox name,TextBox path,XElement item,bool group){
+  static Action<XElement> ArtEditor(Foldspace app,Window dlg,StackPanel panel,TextBox name,TextBox path,XElement item,bool group){
    var sample=item==null?new XElement("group"):new XElement(item);
    var previewIcon=new Image{Width=38,Height=38};
    var choices=new Dictionary<string,Button>();
@@ -173,7 +246,7 @@ partial class Foldspace {
    strip.Children.Add(new Border{Child=previewIcon,Background=Ink("#101318"),CornerRadius=new CornerRadius(11),
     Width=56,Height=56,Margin=new Thickness(0,0,14,0)});
    Action refresh=()=>{
-    sample.SetAttributeValue("name",name.Text.Trim());
+    if(name!=null)sample.SetAttributeValue("name",name.Text.Trim());
     if(!group)sample.SetAttributeValue("target",path.Text);
     previewIcon.Source=app.EntryArt(sample,true);
     foreach(var pair in choices){
@@ -192,7 +265,7 @@ partial class Foldspace {
    strip.Children.Add(Btn("恢复默认",()=>{clear();refresh();}));
    panel.Children.Add(strip);
    if(group){
-    name.TextChanged+=(s,e)=>refresh();
+    if(name!=null)name.TextChanged+=(s,e)=>refresh();
     var grid=new System.Windows.Controls.Primitives.UniformGrid{Columns=6};
     panel.Children.Add(grid);
     foreach(var key in new[]{"游戏","AI","学习","临时","日常","工具","桌面","星轨","月相","创作","音乐","长剑"}){

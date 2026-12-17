@@ -30,7 +30,7 @@ partial class Foldspace {
  sealed partial class Center : Window {
   [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
   static extern int DwmSetWindowAttribute(IntPtr window,int attribute,ref int value,int size);
-  void MatchCaption(Window window){
+  static void MatchCaption(Window window){
    if(SystemParameters.HighContrast)return;
    var hwnd=new System.Windows.Interop.WindowInteropHelper(window).Handle;
    // DWM colors are COLORREF (BGR). Older Windows builds may only support dark mode.
@@ -40,7 +40,8 @@ partial class Foldspace {
    int background=DwmSetWindowAttribute(hwnd,35,ref caption,4);
    int foreground=DwmSetWindowAttribute(hwnd,36,ref text,4);
    int outline=DwmSetWindowAttribute(hwnd,34,ref border,4);
-   if(testing)File.WriteAllText("caption.log",String.Format("mode={0} background={1} text={2} border={3}",mode,background,foreground,outline));
+   var center=window as Center;
+   if(center!=null&&center.testing)File.WriteAllText("caption.log",String.Format("mode={0} background={1} text={2} border={3}",mode,background,foreground,outline));
   }
   readonly Foldspace app,live;
   bool StyleChanged {get{return app.Orbit!=live.Orbit||app.StyleKey!=live.StyleKey;}}
@@ -105,7 +106,7 @@ partial class Foldspace {
    name.Children.Add(new Image{Source=Symbols.Art("cube"),Width=33,Height=33,HorizontalAlignment=HorizontalAlignment.Left});
    name.Children.Add(Label("Foldspace",21,"#F5E7D0"));
    Side(side,name,Dock.Top);
-   var ver=Label("v0.15.2    /    本地运行",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
+   var ver=Label("v0.15.3    /    本地运行",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
    nav.Margin=new Thickness(14,8,7,0);side.Children.Add(nav);
    for(int i=0;i<tabs.Length;i++){
     int ix=i;
