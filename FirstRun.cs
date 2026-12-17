@@ -13,7 +13,7 @@ internal static class FirstRun {
         return Path.Combine(userData,"Foldspace","layout.xml");
     }
 
-    static void Validate(XElement layout){
+    internal static void Validate(XElement layout){
         if(layout.Name!="layout"||layout.Descendants().Any(n=>
             String.IsNullOrWhiteSpace((string)n.Attribute("name"))||
             (n.Name=="item" ? n.HasElements||String.IsNullOrWhiteSpace((string)n.Attribute("target"))

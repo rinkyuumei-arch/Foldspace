@@ -33,12 +33,40 @@ public sealed class WatchRules {
         var x=XElement.Load(Config);
         return new WatchRules((int)x.Attribute("mode"),(string)x.Element("types"),(string)x.Element("ignore"));
     }
-    internal void Save(){
-        Directory.CreateDirectory(Path.GetDirectoryName(Config));
-        string tmp=Config+"."+Guid.NewGuid().ToString("N");
-        new XElement("rules",new XAttribute("mode",Mode),new XElement("types",String.Join(" ",Types)),new XElement("ignore",String.Join("\n",Ignore))).Save(tmp);
-        if(File.Exists(Config))File.Replace(tmp,Config,null);else File.Move(tmp,Config);
+    internal XElement ToXml(){
+        return new XElement("rules",new XAttribute("mode",Mode),new XElement("types",String.Join(" ",Types)),new XElement("ignore",String.Join("\n",Ignore)));
     }
+    internal void Save(){
+        SaveAt(Config);
+    }
+    void SaveAt(string path){
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        string tmp=path+"."+Guid.NewGuid().ToString("N");
+        try{
+            ToXml().Save(tmp);
+            if(File.Exists(path))File.Replace(tmp,path,null);else File.Move(tmp,path);
+        }finally{if(File.Exists(tmp))File.Delete(tmp);}
+    }
+    internal void ImportAt(string path,Action saveLayout){
+        if(Mode!=0)throw new InvalidDataException("导入时必须使用手动模式。");
+        string previous=File.Exists(path)?path+"."+Guid.NewGuid().ToString("N")+".previous":null;
+        if(previous!=null)File.Copy(path,previous);
+        bool keep=false;
+        try{
+            SaveAt(path);
+            try{saveLayout();}
+            catch{
+                keep=true;
+                if(previous!=null)File.Replace(previous,path,null);else File.Delete(path);
+                throw;
+            }
+        }finally{
+            if(!keep&&previous!=null&&File.Exists(previous)){
+                try{File.Delete(previous);}catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+        }
+    }
+    internal void Import(Action saveLayout){ImportAt(Config,saveLayout);}
     public WatchRules Edit(Window owner) {
         var win=new Window{Owner=owner,Title="Foldspace  /  自动整理规则",Width=480,Height=490,WindowStartupLocation=WindowStartupLocation.CenterScreen};
         var p=new StackPanel{Margin=new Thickness(20)};
@@ -155,6 +183,12 @@ public sealed class AutoSort {
     }
     public string Label {get{return "自动整理规则 · "+new[]{"手动","提醒","自动"}[rules.Mode]+"…";}}
     public string Status {get{return last;}}
+    internal void ImportPaused(WatchRules next,Action saveLayout){
+        if(busy||next.Mode!=0)throw new IOException("正在整理或规则不符合手动模式，无法导入。");
+        try{next.Import(saveLayout);}
+        catch{Stop();rules.Mode=0;last="导入失败，本次运行已暂停监测，请核对规则。";throw;}
+        Stop();rules=next;last="已导入规则，当前为手动模式。";
+    }
     async Task Check(Dictionary<string,string> ready){
         var source=events;
         while(!owner.IsEnabled&&source==events&&owner.IsVisible)await Task.Delay(400);

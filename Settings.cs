@@ -52,8 +52,8 @@ partial class Foldspace {
   readonly StackPanel nav=new StackPanel(),body=new StackPanel();
   readonly TextBlock title=Label("",24,"#F7F3EA");
   readonly Button healthButton;
-  readonly string[] tabs={"外观与布局","常规与行为","入口管理","整理与复原","关于"};
-  readonly Button[] links=new Button[5];
+  readonly string[] tabs={"外观与布局","常规与行为","入口管理","整理与复原","备份与迁移","关于"};
+  readonly Button[] links=new Button[6];
   readonly Border preview=new Border{CornerRadius=new CornerRadius(16),Margin=new Thickness(20,0,0,0),
    Background=new LinearGradientBrush(Color.FromRgb(87,101,122),Color.FromRgb(39,41,51),65)};
   int page;
@@ -113,8 +113,8 @@ partial class Foldspace {
    name.Children.Add(new Image{Source=Symbols.Art("cube"),Width=33,Height=33,HorizontalAlignment=HorizontalAlignment.Left});
    name.Children.Add(Label("Foldspace",21,"#F5E7D0"));
    Side(side,name,Dock.Top);
-   var ver=Label("v0.15.3-beta.2",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
-   nav.Margin=new Thickness(14,8,7,0);side.Children.Add(nav);
+   var ver=Label("v0.16.0-local",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
+   nav.Margin=new Thickness(14,8,7,0);side.Children.Add(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
    for(int i=0;i<tabs.Length;i++){
     int ix=i;
     links[i]=Btn(tabs[i],()=>{page=ix;RenderPage();});
@@ -215,11 +215,14 @@ partial class Foldspace {
     Note(path);
     var row=new WrapPanel();body.Children.Add(row);
     if(sorter!=null){
-     row.Children.Add(Btn("编辑规则…",()=>{sorter.Open(true,this);RenderPage();}));
+     if(incoming==null)row.Children.Add(Btn("编辑规则…",()=>{sorter.Open(true,this);RenderPage();}));
+     else Note("已载入规则草稿，保存后切换为手动模式。");
      row.Children.Add(Btn("整理预览与复原…",()=>{sorter.Open(false,this);RenderPage();}));
     }
     if(Directory.Exists(path))row.Children.Add(Btn("打开归档",()=>Process.Start(new ProcessStartInfo(path){UseShellExecute=true})));
     Note("规则在独立窗口中保存。已确认的文件操作不受本页取消或恢复默认值影响。");
+   }else if(page==4){
+    TransferPage();
    }else{
     Section("Foldspace   /   折叠空间");Note("本地桌面侧栏，支持应用分组、快捷启动和文件整理。");
     Section("当前配置");Note(app.root.Elements("group").Count()+" 个分组    ·    "+app.root.Descendants("item").Count()+" 个入口");
@@ -232,7 +235,12 @@ partial class Foldspace {
    try{
     if(loginError==null&&login!=initialLogin){LoginShortcut.Set(LoginShortcut.Location,login);changed=true;}
     var draft=Draft();
-    if(!XNode.DeepEquals(draft,live.root)){
+    if(incoming!=null){
+     BackupNow();
+     app.SaveArt(draft,file);
+     live.sorting.ImportPaused(incoming.Rules,()=>FirstRun.Save(file,draft));
+     live.root=draft;
+    }else if(!XNode.DeepEquals(draft,live.root)){
      app.SaveArt(draft,file);
      FirstRun.Save(file,draft);live.root=draft;
     }
@@ -258,6 +266,7 @@ partial class Foldspace {
    using(var stream=File.Create("center-orbit.local.png"))orbitPng.Save(stream);
    if((string)Draft().Attribute("theme")!="ivory"||!app.Orbit)throw new Exception("style draft");
    CheckEntries();
+   CheckTransfer();
    for(page=1;page<tabs.Length;page++){RenderPage();UpdateLayout();}
    Defaults();
    if(app.Orbit||app.StyleKey!="classic"||!entries.SequenceEqual(app.root.Elements().Select(e=>e.ToString())))throw new Exception("settings reset");

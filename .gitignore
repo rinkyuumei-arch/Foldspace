@@ -1,5 +1,7 @@
 layout.xml*
 Foldspace-icons/
+*.foldspace
+Backups/
 *.exe
 *.local.png
 test.png
