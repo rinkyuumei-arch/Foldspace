@@ -1,0 +1,24 @@
+﻿# Build from an explicit source list. Never archive the working tree.
+$ErrorActionPreference='Stop'
+$version='0.14.0-beta.1'
+$source=$PSScriptRoot
+$stage=Join-Path ([IO.Path]::GetTempPath()) ("Foldspace-build-"+[guid]::NewGuid().ToString('N'))
+$bin=Join-Path $stage 'app'
+$null=New-Item -ItemType Directory -Path $bin
+foreach($name in 'build.ps1','Foldspace.ico','Foldspace.cs','Symbols.cs','DesktopPreview.cs','DesktopView.cs','Snapshots.cs','AutoSort.cs','WindowsIntegration.cs','Glaze.cs','Orbit.cs','Settings.cs','FirstRun.cs'){
+    Copy-Item -LiteralPath (Join-Path $source $name) -Destination $stage
+}
+Push-Location $stage
+try {
+    & (Join-Path $stage 'build.ps1')
+    Copy-Item -LiteralPath (Join-Path $stage 'Foldspace.exe') -Destination $bin
+    Copy-Item -LiteralPath (Join-Path $source '使用说明.txt') -Destination $bin
+    Copy-Item -LiteralPath (Join-Path $source 'LICENSE') -Destination $bin
+    $dest=Join-Path $source 'dist'
+    if(!(Test-Path -LiteralPath $dest)){$null=New-Item -ItemType Directory -Path $dest}
+    $zip=Join-Path $dest "Foldspace-$version-windows.zip"
+    if(Test-Path -LiteralPath $zip){throw "Archive already exists: $zip"}
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::CreateFromDirectory($bin,$zip)
+    Get-FileHash -LiteralPath $zip
+}finally{Pop-Location}

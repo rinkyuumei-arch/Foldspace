@@ -1,0 +1,175 @@
+﻿using System;
+using System.IO;
+using System.Runtime.InteropServices;
+
+internal static class LoginShortcut {
+    const string marker="Foldspace - launch at login";
+    public static string Location {
+        get{
+            string dir=Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+            if(String.IsNullOrEmpty(dir))throw new IOException("未找到当前用户的启动文件夹。");
+            return Path.Combine(dir,"Foldspace.lnk");
+        }
+    }
+    public static bool Read(string path){
+        if(!File.Exists(path))return false;
+        if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new IOException("启动项路径被占用。");
+        dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
+        try{
+            dynamic link=shell.CreateShortcut(path);
+            try{
+                if(link.Description!=marker||link.Arguments!="--login"||!String.Equals((string)link.TargetPath,
+                    System.Reflection.Assembly.GetExecutingAssembly().Location,StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("已有其他同名启动项，请先在启动文件夹中检查。");
+                return true;
+            }finally{Marshal.ReleaseComObject(link);}
+        }finally{Marshal.ReleaseComObject(shell);}
+    }
+    public static void Set(string path,bool on){
+        if(Read(path)==on)return;
+        if(!on){File.Delete(path);return;}
+        string exe=System.Reflection.Assembly.GetExecutingAssembly().Location;
+        string tmp=Path.Combine(Path.GetDirectoryName(path),Guid.NewGuid().ToString("N")+".lnk");
+        dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
+        try{
+            dynamic link=shell.CreateShortcut(tmp);
+            try{
+                link.TargetPath=exe;link.Arguments="--login";link.Description=marker;
+                link.WorkingDirectory=Path.GetDirectoryName(exe);
+                link.Save();
+            }finally{Marshal.ReleaseComObject(link);}
+            if(!Read(tmp))throw new IOException("自启动快捷方式创建失败。");
+            File.Move(tmp,path);
+        }finally{
+            Marshal.ReleaseComObject(shell);
+            if(File.Exists(tmp))File.Delete(tmp);
+        }
+    }
+    public static void Test(){
+        string path=Path.Combine(Path.GetTempPath(),"Foldspace-"+Guid.NewGuid().ToString("N")+".lnk");
+        Set(path,true);
+        if(!Read(path))throw new Exception("login enable");
+        Set(path,false);
+        if(File.Exists(path))throw new Exception("login disable");
+    }
+}
+
+internal static class FullScreen {
+    [StructLayout(LayoutKind.Sequential)]
+    struct Box {public int left,top,right,bottom;}
+    [StructLayout(LayoutKind.Sequential)]
+    struct Info {public int size; public Box bounds,work; public int flags;}
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd,out Box rect);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd,int flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor,ref Info info);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd,System.Text.StringBuilder text,int max);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd,int attr,out Box rect,int size);
+    static bool Covers(Box r,Box screen){
+        return r.left<=screen.left&&r.top<=screen.top&&r.right>=screen.right&&r.bottom>=screen.bottom;
+    }
+    public static bool Active(IntPtr self){
+        IntPtr hwnd=GetForegroundWindow();
+        if(hwnd==IntPtr.Zero||hwnd==self||hwnd==GetShellWindow())return false;
+        var info=new Info{size=Marshal.SizeOf(typeof(Info))};
+        if(!GetMonitorInfo(MonitorFromWindow(self,1),ref info))return false;
+        Box rect;
+        if(DwmGetWindowAttribute(hwnd,9,out rect,16)!=0&&!GetWindowRect(hwnd,out rect))return false;
+        if(!Covers(rect,info.bounds))return false;
+        var name=new System.Text.StringBuilder(128);
+        GetClassName(hwnd,name,name.Capacity);
+        switch(name.ToString()){
+            case "Progman":case "WorkerW":case "Shell_TrayWnd":case "Shell_SecondaryTrayWnd":return false;
+            default:return true;
+        }
+    }
+    public static void Test(){
+        var screen=new Box{right=1920,bottom=1080};
+        if(!Covers(screen,screen)||Covers(new Box{right=1920,bottom=1040},screen)||
+           Covers(new Box{left=1920,right=3840,bottom=1080},screen))throw new Exception("fullscreen bounds");
+    }
+}
+
+
+internal sealed class DesktopFollower {
+    [ComImport,Guid("A5CD92FF-29BE-454C-8D04-D82879FB3F1B"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface Manager {
+        [PreserveSig] int IsWindowOnCurrentVirtualDesktop(IntPtr hwnd,out int current);
+        [PreserveSig] int GetWindowDesktopId(IntPtr hwnd,out Guid id);
+        [PreserveSig] int MoveWindowToDesktop(IntPtr hwnd,ref Guid id);
+    }
+    Manager api;
+    DateTime next;
+    bool away;
+    Manager Connect(){
+        if(api==null)api=(Manager)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("AA509086-5CA9-4C25-8F95-589D3C07B48A"),true));
+        return api;
+    }
+    // A non-activating window identifies the active desktop even when it has no apps.
+    static System.Windows.Window Marker(){
+        return new System.Windows.Window{Width=1,Height=1,Left=0,Top=0,Opacity=0,
+            WindowStyle=System.Windows.WindowStyle.None,ResizeMode=System.Windows.ResizeMode.NoResize,
+            ShowActivated=false,ShowInTaskbar=false,IsHitTestVisible=false};
+    }
+    static IntPtr Handle(System.Windows.Window window){
+        return new System.Windows.Interop.WindowInteropHelper(window).Handle;
+    }
+    System.Windows.Window probe;
+    void Clear(){
+        if(probe!=null){probe.Close();probe=null;}
+    }
+    Guid Destination(){
+        if(probe==null){probe=Marker();probe.Show();}
+        Guid id;
+        Marshal.ThrowExceptionForHR(Connect().GetWindowDesktopId(Handle(probe),out id));
+        if(id!=Guid.Empty)Clear();
+        return id;
+    }
+    public bool Away(IntPtr hwnd,bool testing=false){
+        if(DateTime.UtcNow<next)return away;
+        next=DateTime.UtcNow.AddMilliseconds(350);
+        try{
+            int current;
+            Marshal.ThrowExceptionForHR(Connect().IsWindowOnCurrentVirtualDesktop(hwnd,out current));
+            if(current!=0){Clear();return away=false;}
+            away=true;
+            Guid id=Destination();
+            if(id==Guid.Empty)return true;
+            Marshal.ThrowExceptionForHR(api.MoveWindowToDesktop(hwnd,ref id));
+            Marshal.ThrowExceptionForHR(api.IsWindowOnCurrentVirtualDesktop(hwnd,out current));
+            return away=current==0;
+        }catch(Exception){
+            Clear();if(testing)throw;
+            if(api!=null)Marshal.ReleaseComObject(api);
+            api=null;next=DateTime.UtcNow.AddSeconds(4);
+            return away=false;
+        }
+    }
+    public string Test(){
+        var marker=Marker();
+        try{
+            marker.Show();
+            var h=Handle(marker);
+            Guid id=Destination(),original;
+            for(int n=0;n<8 && id==Guid.Empty;n++){System.Threading.Thread.Sleep(100);id=Destination();}
+            Marshal.ThrowExceptionForHR(api.GetWindowDesktopId(h,out original));
+            if(original==Guid.Empty||id!=original)throw new Exception("desktop marker");
+            byte[] ids=Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops","VirtualDesktopIDs",null) as byte[];
+            for(int i=0;ids!=null&&i+16<=ids.Length;i+=16){
+                var bytes=new byte[16];Array.Copy(ids,i,bytes,0,16);
+                var other=new Guid(bytes);
+                if(other==original||other==Guid.Empty)continue;
+                Marshal.ThrowExceptionForHR(api.MoveWindowToDesktop(h,ref other));
+                Guid actual;
+                Marshal.ThrowExceptionForHR(api.GetWindowDesktopId(h,out actual));
+                if(actual!=other)throw new Exception("outbound desktop");
+                for(int n=0;n<8 && Away(h,true);n++)System.Threading.Thread.Sleep(150);
+                Marshal.ThrowExceptionForHR(api.GetWindowDesktopId(h,out actual));
+                if(actual!=original)throw new Exception("return desktop");
+                return "Desktop roundtrip OK. ";
+            }
+            return "Desktop marker only. ";
+        }finally{marker.Close();}
+    }
+}

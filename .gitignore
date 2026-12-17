@@ -1,0 +1,8 @@
+layout.xml*
+*.exe
+*.local.png
+test.png
+test.log
+dist/
+test.local/
+*.log
