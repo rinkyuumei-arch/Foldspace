@@ -120,7 +120,7 @@ partial class Foldspace {
    row.Drop+=(s,e)=>{e.Handled=true;row.BorderBrush=Brushes.Transparent;MoveEntry(current,item,e.GetPosition(row).Y>=row.ActualHeight/2);};
    return row;
   }
-  string ApplyEntry(XElement item,string name,string path,bool group){
+  string ApplyEntry(XElement item,string name,string path,bool group,string selectedApp=null){
    name=name.Trim();path=path.Trim().Trim('"');
    if(name=="")return "请填写名称。";
    if(group){
@@ -130,8 +130,10 @@ partial class Foldspace {
    if(path=="")return "请选择目标文件或填写路径。";
    var parent=item==null?current:item.Parent;
    if(item==null||path!=Target(item)){
-    if(!File.Exists(path)&&!Directory.Exists(path))return "找不到目标，请选择已有文件或文件夹。";
-    path=System.IO.Path.GetFullPath(path);
+    if(path!=selectedApp||!path.StartsWith(@"shell:AppsFolder\")){
+     if(!File.Exists(path)&&!Directory.Exists(path))return "找不到目标，请选择已有文件或文件夹。";
+     path=System.IO.Path.GetFullPath(path);
+    }
     if(parent.Elements("item").Any(i=>i!=item&&String.Equals(Target(i),path,StringComparison.OrdinalIgnoreCase)))return "此分组已有相同目标。";
    }
    if(item==null){
@@ -165,9 +167,163 @@ partial class Foldspace {
     if(!XNode.DeepEquals(FirstRun.Read(testPath),app.root)||FirstRun.Read(testPath+".bak").HasElements)
      throw new Exception("entry persistence");
    }finally{File.Delete(testPath);File.Delete(testPath+".bak");}
-   first.Remove();query.Clear();app.root=prior;current=prior;RefreshEntries();
+   first.Remove();query.Clear();Edit(null);app.root=prior;current=prior;RefreshEntries();
+  }
+  static string EntryName(string path){
+   if(Directory.Exists(path))return new DirectoryInfo(path).Name;
+   var name=System.IO.Path.GetFileNameWithoutExtension(path);
+   return String.IsNullOrWhiteSpace(name)?System.IO.Path.GetFileName(path):name;
+  }
+
+  void AddPicker(){
+   var frame=new DockPanel{Background=Background,Margin=new Thickness(22,16,15,12)};
+   var dlg=new Window{Owner=this,Title="添加入口  /  "+Folder(current),Background=Background,
+    FontFamily=FontFamily,Width=490,Height=Math.Min(644,SystemParameters.WorkArea.Height-20),
+    WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,Content=frame};
+   dlg.SourceInitialized+=(s,e)=>MatchCaption(dlg);
+   var footer=new DockPanel{Margin=new Thickness(0,12,0,0)};
+   Side(frame,footer,Dock.Bottom);
+   var error=Label("",12,"#FFBEAC");
+   var panel=new StackPanel();
+   var scroll=Pane();scroll.Content=panel;frame.Children.Add(scroll);
+   var name=Field("");var path=Field("");var search=Field("");
+   string selectedApp=null,automatic="";
+   var icon=new Image{Width=28,Height=28,Margin=new Thickness(0,0,10,7)};
+   var chosen=new DockPanel{Visibility=Visibility.Collapsed};
+   var advanced=new Expander{Header="高级选项",Foreground=Ink("#B9BFCA"),Margin=new Thickness(0,7,0,6)};
+   var manual=new StackPanel();advanced.Content=manual;
+   manual.Children.Add(Label("目标路径",12));manual.Children.Add(path);
+   var prompt=Label("＋  拖入应用、快捷方式、文件或文件夹",15,"#E4C58F");
+   prompt.HorizontalAlignment=HorizontalAlignment.Center;
+   var instructions=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+   instructions.Children.Add(prompt);
+   var tip=Label("也可点击选择文件  ·  原文件保留在原处",11,"#B9BFCA");
+   tip.HorizontalAlignment=HorizontalAlignment.Center;tip.Margin=new Thickness(0,4,0,0);instructions.Children.Add(tip);
+   var zone=new Border{Child=instructions,Height=78,Background=Ink("#24262C"),BorderBrush=Ink("#79684E"),
+    BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),AllowDrop=true,Cursor=Cursors.Hand,
+    Margin=new Thickness(0,0,7,9)};
+   panel.Children.Add(zone);
+   var buttons=new System.Windows.Controls.Primitives.UniformGrid{Rows=1,Columns=3};
+   panel.Children.Add(buttons);
+   path.TextChanged+=(s,e)=>{
+    selectedApp=null;error.Text="";icon.Source=null;
+    if(name.Text==automatic)name.Clear();
+    chosen.Visibility=String.IsNullOrWhiteSpace(path.Text)?Visibility.Collapsed:Visibility.Visible;
+   };
+   Action<string,string> select=(target,title)=>{
+    path.Text=target;error.Text="";
+    selectedApp=title==null?null:target;
+    string next=title??EntryName(target);
+    if(name.Text==automatic||String.IsNullOrWhiteSpace(name.Text))name.Text=next;
+    automatic=next;icon.Source=app.ReadIcon(target);
+    chosen.ToolTip=target;scroll.ScrollToTop();
+   };
+   Action<bool> browse=program=>{
+    var open=new Microsoft.Win32.OpenFileDialog{DereferenceLinks=false,CheckFileExists=true,
+     Filter=program?"应用与快捷方式|*.exe;*.lnk;*.url;*.appref-ms|所有文件|*.*":"所有文件|*.*"};
+    if(open.ShowDialog(dlg)==true)select(open.FileName,null);
+   };
+   zone.MouseLeftButtonUp+=(s,e)=>browse(false);
+   zone.DragOver+=(s,e)=>{
+    e.Handled=true;e.Effects=e.Data.GetDataPresent(DataFormats.FileDrop)?
+     (e.AllowedEffects&(DragDropEffects.Copy|DragDropEffects.Link)):DragDropEffects.None;
+    if((e.Effects&DragDropEffects.Copy)!=0)e.Effects=DragDropEffects.Copy;
+    zone.BorderBrush=Ink("#E4C58F");
+   };
+   zone.DragLeave+=(s,e)=>zone.BorderBrush=Ink("#79684E");
+   Action<string[]> drop=files=>{
+    if(files==null||files.Length!=1){error.Text="请一次拖入一个文件或文件夹。";return;}
+    select(files[0],null);
+   };
+   zone.Drop+=(s,e)=>{
+    e.Handled=true;zone.BorderBrush=Ink("#79684E");
+    e.Effects=(e.AllowedEffects&DragDropEffects.Copy)!=0?DragDropEffects.Copy:e.AllowedEffects&DragDropEffects.Link;
+    if(e.Effects!=DragDropEffects.None)drop(e.Data.GetData(DataFormats.FileDrop) as string[]);
+   };
+   buttons.Children.Add(Btn("应用程序",()=>browse(true)));
+   buttons.Children.Add(Btn("文件夹",()=>{
+    using(var folder=new System.Windows.Forms.FolderBrowserDialog{Description="选择要添加到侧栏的文件夹",ShowNewFolderButton=false}){
+     if(folder.ShowDialog()==System.Windows.Forms.DialogResult.OK)select(folder.SelectedPath,null);
+    }
+   }));
+   buttons.Children.Add(Btn("文件",()=>browse(false)));
+   Side(chosen,icon,Dock.Left);
+   var caption=Label("显示名称",12);caption.Margin=new Thickness(0,0,10,7);Side(chosen,caption,Dock.Left);
+   chosen.Children.Add(name);panel.Children.Add(chosen);panel.Children.Add(advanced);
+   var heading=Label("从本机应用中选择",13,"#E4C58F");heading.Margin=new Thickness(0,10,0,9);
+   panel.Children.Add(heading);
+   var hint=Label("搜索应用名称",12,"#979FAB");hint.Margin=new Thickness(11,0,0,7);hint.IsHitTestVisible=false;
+   var box=new Grid();box.Children.Add(search);box.Children.Add(hint);panel.Children.Add(box);
+   var results=new StackPanel();panel.Children.Add(results);results.Children.Add(Label("正在读取开始菜单…",12));
+   var ok=Btn("添加",()=>{
+    string target=path.Text.Trim().Trim('"');
+    if(name.Text.Trim()==""&&(File.Exists(target)||Directory.Exists(target)))name.Text=EntryName(target);
+    string problem=ApplyEntry(null,name.Text,target,false,selectedApp);
+    if(problem!=null){error.Text=problem;return;}
+    dlg.DialogResult=true;
+   },true);
+   ok.IsEnabled=false;ok.Opacity=.45;
+   path.TextChanged+=(s,e)=>{
+    ok.IsEnabled=!String.IsNullOrWhiteSpace(path.Text);ok.Opacity=ok.IsEnabled?1:.45;
+    chosen.ToolTip=path.Text;
+   };
+   Side(footer,ok,Dock.Right);
+   var cancel=Btn("取消",dlg.Close);cancel.IsCancel=true;Side(footer,cancel,Dock.Right);footer.Children.Add(error);
+   var task=new System.Threading.Tasks.TaskCompletionSource<System.Collections.Generic.IDictionary<string,string>>();
+   var worker=new System.Threading.Thread(()=>{
+    try{task.SetResult(FirstRun.Discover(true));}
+    catch(Exception ex){task.SetException(ex);}
+   });
+   worker.IsBackground=true;worker.SetApartmentState(System.Threading.ApartmentState.STA);
+   dlg.Loaded+=async (s,e)=>{
+    worker.Start();
+    System.Collections.Generic.IDictionary<string,string> apps;
+    try{apps=await task.Task;}
+    catch{apps=new System.Collections.Generic.Dictionary<string,string>();}
+    if(!dlg.IsVisible)return;
+    var catalog=apps.Where(x=>!String.IsNullOrEmpty(x.Value)).OrderBy(x=>x.Key,StringComparer.CurrentCultureIgnoreCase).ToArray();
+    int limit=10;
+    Action render=null;
+    render=()=>{
+     results.Children.Clear();
+     var found=catalog.Where(x=>x.Key.IndexOf(search.Text.Trim(),StringComparison.OrdinalIgnoreCase)>=0).ToArray();
+     if(found.Length==0)results.Children.Add(Label(catalog.Length==0?"未读取到应用，请使用上方按钮选择。":"没有匹配的应用，试试其他名称。",12));
+     foreach(var entry in found.Take(limit)){
+      string target=@"shell:AppsFolder\"+entry.Value;
+      var b=Btn("",()=>select(target,entry.Key));
+      var line=new StackPanel{Orientation=Orientation.Horizontal,Width=350};
+      line.Children.Add(new Image{Source=app.ReadIcon(target),Height=22,Width=22,Margin=new Thickness(0,0,12,0)});
+      line.Children.Add(new TextBlock{Text=entry.Key,VerticalAlignment=VerticalAlignment.Center,MaxWidth=320,TextTrimming=TextTrimming.CharacterEllipsis});
+      b.Content=line;b.ToolTip=entry.Key;
+      b.Height=39;results.Children.Add(b);
+     }
+     if(found.Length>limit)results.Children.Add(Btn("显示更多",()=>{limit+=15;render();}));
+    };
+    search.TextChanged+=(o,a)=>{limit=10;hint.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Hidden;render();};
+    render();
+    if(!testing)return;
+    dlg.UpdateLayout();
+    var bmp=new System.Windows.Media.Imaging.RenderTargetBitmap((int)frame.ActualWidth+40,(int)frame.ActualHeight+30,96,96,PixelFormats.Pbgra32);
+    bmp.Render(frame);
+    var png=new System.Windows.Media.Imaging.PngBitmapEncoder();png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+    using(var stream=File.Create("picker.local.png"))png.Save(stream);
+    drop(new[]{System.Reflection.Assembly.GetExecutingAssembly().Location});
+    if(name.Text!="Foldspace"||!ok.IsEnabled)throw new Exception("drop file");
+    drop(new[]{AppDomain.CurrentDomain.BaseDirectory});
+    if(name.Text!=EntryName(path.Text))throw new Exception("drop directory");
+    if(catalog.Length>0){
+     search.Text=catalog[0].Key;
+     ((Button)results.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+     if(selectedApp==null||name.Text!=catalog[0].Key)throw new Exception("app selection");
+     if(ApplyEntry(null,name.Text,path.Text,false,selectedApp)!=null||Target(current.Elements().Last())!=selectedApp)throw new Exception("app target");
+    }
+    File.WriteAllText("picker.log","App count: "+catalog.Length);
+    dlg.Close();
+   };
+   if(dlg.ShowDialog()==true){query.Clear();RefreshEntries(true);list.ScrollToBottom();}
   }
   void Edit(XElement item,bool group=false){
+   if(item==null&&!group){AddPicker();return;}
    var panel=new StackPanel{Margin=new Thickness(22)};
    var dlg=new Window{Title=group?"新建分组":(item==null?"添加到 ":"编辑入口 · ")+Folder(item==null?current:item.Parent),
     Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=Background,FontFamily=FontFamily,

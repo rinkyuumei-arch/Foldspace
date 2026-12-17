@@ -102,7 +102,7 @@ internal static class FirstRun {
     static void Release(object item){
         if(item!=null&&Marshal.IsComObject(item))Marshal.ReleaseComObject(item);
     }
-    static IDictionary<string,string> Discover(){
+    internal static IDictionary<string,string> Discover(bool all=false){
         var found=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         var wanted=new HashSet<string>(groups.SelectMany(row=>row.Skip(1)),StringComparer.OrdinalIgnoreCase);
         dynamic shell=null,folder=null,items=null;
@@ -116,7 +116,8 @@ internal static class FirstRun {
                 try{
                     item=items.Item(i);
                     string name=item.Name;
-                    if(!wanted.Contains(name))continue;
+                    if(String.IsNullOrWhiteSpace(name)||(!all&&!wanted.Contains(name)))continue;
+                    System.Xml.XmlConvert.VerifyXmlChars(name);
                     string id=item.Path;
                     if(String.IsNullOrWhiteSpace(id))continue;
                     System.Xml.XmlConvert.VerifyXmlChars(id);
