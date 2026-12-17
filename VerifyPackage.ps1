@@ -26,4 +26,12 @@ if($p.ExitCode -ne 0){throw "Package test failed ($($p.ExitCode)). Check $dir\te
 if(!(Test-Path -LiteralPath "$dir\test.local\Foldspace\layout.xml") -or
    (Get-FileHash -LiteralPath $legacy).Hash -ne $before){throw 'Test layout isolation failed'}
 if(!(Select-String -LiteralPath "$dir\test.log" -SimpleMatch 'Glide OK' -Quiet)){throw 'UI test did not complete'}
-Write-Output 'PASS package contents, standalone UI test and legacy layout isolation'
+if(!(Select-String -LiteralPath "$dir\transfer.log" -SimpleMatch 'PASS' -Quiet)){throw 'Migration test did not complete'}
+Get-Content -LiteralPath "$dir\search.log"
+$p=Start-Process -FilePath (Join-Path $dir 'Foldspace.exe') -WorkingDirectory $dir -ArgumentList '--test --opening' -WindowStyle Hidden -PassThru
+if(!$p.WaitForExit(45000)){throw 'Opening test timed out'}
+if($p.ExitCode -ne 0 -or !(Select-String -LiteralPath "$dir\opening.log" -SimpleMatch 'Replay skipped, About restored' -Quiet)){
+    throw "Opening test failed. Check $dir\opening.log"
+}
+if((Get-FileHash -LiteralPath $legacy).Hash -ne $before){throw 'Opening test touched legacy layout'}
+Write-Output 'PASS package contents, standalone UI, migration, welcome, replay and legacy layout isolation'

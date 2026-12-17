@@ -40,4 +40,7 @@ if((Get-ChildItem $desk).Count -ne 7){throw 'restore'}
 $blocked=$false
 try{[void][WatchRules]::new(2,'exe','')}catch{$blocked=$true}
 if(!$blocked){throw 'unsafe type'}
+Set-Content $layout "<layout><group name='Demo'><item name='pin' target='$desk/./pin.pdf'/></group></layout>" -Encoding utf8
+$q.Notice($desk,$r,'pin.pdf','Created',$t)
+$null=CheckDue 31 0
 'PASS baseline, exclusions, pinned, locked, stability, archive, restore, no loop, whitelist'

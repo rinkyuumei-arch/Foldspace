@@ -50,17 +50,18 @@ public sealed class Snapshots {
             &&(!File.Exists(Path.Combine(d,"planned"))||File.Exists(Path.Combine(d,"moving"))||File.Exists(Path.Combine(d,"restoring"))))
             .OrderByDescending(Pending).ThenByDescending(d=>d).FirstOrDefault();
     }
+    static XElement ReadRecord(string log){
+        if((File.GetAttributes(log)&FileAttributes.ReparsePoint)!=0)throw new IOException("无法读取重定向的快照。");
+        using(var input=File.OpenRead(log))
+        using(var reader=System.Xml.XmlReader.Create(input,new System.Xml.XmlReaderSettings{
+            XmlResolver=null,DtdProcessing=System.Xml.DtdProcessing.Prohibit,MaxCharactersInDocument=16777216}))
+            return XElement.Load(reader);
+    }
     public XElement Load(string batch) {
         if(!Same(Path.GetDirectoryName(Path.GetFullPath(batch)),Path.GetFullPath(store).TrimEnd(Path.DirectorySeparatorChar)))
             throw new IOException("快照不在当前归档目录。");
         Plain(batch);
-        string log=Path.Combine(batch,"snapshot.xml");
-        if((File.GetAttributes(log)&FileAttributes.ReparsePoint)!=0)throw new IOException("无法读取重定向的快照。");
-        XElement snap;
-        using(var input=File.OpenRead(log))
-        using(var reader=System.Xml.XmlReader.Create(input,new System.Xml.XmlReaderSettings{
-            DtdProcessing=System.Xml.DtdProcessing.Prohibit,MaxCharactersInDocument=16777216}))
-            snap=XElement.Load(reader);
+        var snap=ReadRecord(Path.Combine(batch,"snapshot.xml"));
         if(!Same(desktop,(string)snap.Attribute("desktop")))throw new IOException("桌面路径已发生变化。");
         var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if(snap.Name!="snapshot"||!snap.HasElements)throw new InvalidDataException("快照为空或格式错误。");
@@ -69,7 +70,7 @@ public sealed class Snapshots {
             var icon=f.Element("icon");
             int coord;
             if(f.Name!="file"||!names.Add(name)||!DesktopPreview.Eligible(new DesktopPreview.Entry{Source="个人",Category=group})||
-                icon==null||!Same((string)icon.Attribute("path"),Child(desktop,name))||
+                icon==null||f.Elements().Count()!=1||!Same((string)icon.Attribute("path"),Child(desktop,name))||
                 !Int32.TryParse((string)icon.Attribute("x"),out coord)||!Int32.TryParse((string)icon.Attribute("y"),out coord)||
                 String.IsNullOrWhiteSpace((string)f.Attribute("signature")))
                 throw new InvalidDataException("快照条目不完整或重复。");
@@ -81,7 +82,7 @@ public sealed class Snapshots {
         string previous=Latest();
         if(previous!=null&&Pending(previous))throw new IOException("有中断的整理或复原，请先完成「复原上次整理」。");
         if(!(bool)icons.Attribute("manual"))throw new IOException("桌面自动排列已启用，无法保证坐标复原。");
-        var snap=new XElement("snapshot",new XAttribute("desktop",desktop),new XAttribute("time",DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
+        var snap=new XElement("snapshot",new XAttribute("journal","2"),new XAttribute("desktop",desktop),new XAttribute("time",DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
         var fresh=DesktopPreview.Scan(desktop,desktop);
         foreach(var e in entries) {
             if(!DesktopPreview.Eligible(e)||String.IsNullOrEmpty(e.Stamp)||!fresh.Any(x=>x.Name==e.Name&&x.Category==e.Category&&x.Stamp==e.Stamp))
@@ -138,8 +139,12 @@ public sealed class Snapshots {
             });
         }
         if(!undo)Mark(batch,"moving");
-        else if(!File.Exists(Path.Combine(batch,"restoring"))){
+        else if(File.Exists(Path.Combine(batch,"restoring"))){
+            if(!Matches(positions,Positions(batch)))throw new InvalidDataException("待复原的文件与坐标记录不一致。");
+        }else{
             // Persist the subset that actually needs moving before attempting the first undo.
+            if(File.Exists(Path.Combine(batch,"archived")))positions=Positions(batch);
+            positions.SetAttributeValue("count",positions.Elements().Count());
             string pending=Path.Combine(batch,"restoring."+Guid.NewGuid().ToString("N")+".tmp");
             using(var output=new FileStream(pending,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                 positions.Save(output);output.Flush(true);
@@ -151,12 +156,19 @@ public sealed class Snapshots {
         return positions;
     }
     public XElement Positions(string batch) {
-        var icons=new XElement("icons",Load(batch).Elements("file").Select(f=>new XElement("icon",
+        var snapshot=Load(batch);
+        var icons=new XElement("icons",snapshot.Elements("file").Select(f=>new XElement("icon",
             new XAttribute("path",Child(desktop,(string)f.Attribute("name"))),f.Element("icon").Attribute("x"),f.Element("icon").Attribute("y"))));
         string pending=Path.Combine(batch,"restoring");
         if(!File.Exists(pending))return icons;
-        var subset=XElement.Load(pending);
-        if(subset.Name!="icons"||!Matches(subset,icons))throw new InvalidDataException("复原记录与快照不一致。");
+        var subset=ReadRecord(pending);
+        var paths=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int count;
+        if(subset.Name!="icons"||subset.Elements().Any(i=>i.Name!="icon"||!paths.Add((string)i.Attribute("path")))||
+            (((string)snapshot.Attribute("journal")=="2"||subset.Attribute("count")!=null)&&
+             (!Int32.TryParse((string)subset.Attribute("count"),out count)||count!=paths.Count))||
+            (File.Exists(Path.Combine(batch,"archived"))&&paths.Count!=icons.Elements().Count())||
+            !Matches(subset,icons))throw new InvalidDataException("复原记录与快照不一致。");
         return subset;
     }
     public static bool Matches(XElement expected,XElement actual) {

@@ -139,11 +139,24 @@ partial class Foldspace : Window {
    if(step!=0){Hover(null);view.Slide(step*RowHeight);}
   }
  }
+ // Rendering a draft or search result must not resolve an explicit network target.
+ static bool CanPreviewIcon(string path){
+  const string apps=@"shell:AppsFolder\";
+  if(String.IsNullOrEmpty(path))return false;
+  if(path.StartsWith(apps,StringComparison.OrdinalIgnoreCase))
+   return path.Length>apps.Length&&path.IndexOfAny(new[]{'\\','/',':'},apps.Length)<0;
+  if(path.Length<3||path[1]!=':'||(path[2]!='\\'&&path[2]!='/'))return false;
+  try{return new DriveInfo(path.Substring(0,3)).DriveType==DriveType.Fixed;}
+  catch(ArgumentException){return false;}
+  catch(IOException){return false;}
+  catch(UnauthorizedAccessException){return false;}
+ }
  ImageSource ReadIcon(string path){
  ImageSource image;
  if(icons.TryGetValue(path,out image)){
   recentIcons.Remove(path);recentIcons.Add(path);return image;
  }
+ if(!CanPreviewIcon(path))return null;
  Factory f=null;IntPtr h=IntPtr.Zero;
  try{
  if(path.Contains("OpenAI.Codex_")){
@@ -542,6 +555,9 @@ partial class Foldspace : Window {
   return snapped?.5:Clamp(y,height)/height;
  }
  void CheckInteraction(){
+  if(CanPreviewIcon(@"\\example.invalid\share\demo")||CanPreviewIcon("https://example.invalid")||
+     CanPreviewIcon(@"shell:AppsFolder\..\share")||!CanPreviewIcon(@"shell:AppsFolder\Sample!App")||
+     !CanPreviewIcon(Environment.SystemDirectory))throw new Exception("icon preview scope");
   bool snap=false;
   if(SnapHeight(490,1000,false,ref snap)!=.5||SnapHeight(518,1000,false,ref snap)!=.5||
      SnapHeight(525,1000,false,ref snap)!=.525||SnapHeight(501,1000,true,ref snap)!=.501)
@@ -671,7 +687,7 @@ partial class Foldspace : Window {
  root=draft??FirstRun.Read(file);
  if(test)root.SetAttributeValue("layout","rail");
  area=SystemParameters.WorkArea;Width=380;Height=area.Height;Left=area.Right-Width;Top=area.Top;
- Title="Foldspace 0.18.4-local";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
+ Title="Foldspace 0.19.0-local";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
  ShowInTaskbar=false;Topmost=true;ShowActivated=false;ResizeMode=ResizeMode.NoResize;
  FontFamily=new FontFamily("Microsoft YaHei UI");UseLayoutRounding=false;SnapsToDevicePixels=true;
  var grid=new Grid();Content=grid;

@@ -188,7 +188,8 @@ public static class DesktopPreview {
                     }
                     var layout=FirstRun.Read(Foldspace.LayoutPath);
                     string desk=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-                    if(selected.Any(x=>layout.Descendants("item").Any(el=>String.Equals((string)el.Attribute("target"),Path.Combine(desk,x.Name),StringComparison.OrdinalIgnoreCase))))
+                    var protectedPaths=ArrivalQueue.ProtectedPaths(layout);
+                    if(selected.Any(x=>protectedPaths.Contains(Path.GetFullPath(Path.Combine(desk,x.Name)))))
                         throw new IOException("选中项包含侧栏正在使用的路径，请取消选择该项。");
                     if(MessageBox.Show(win,"将从个人桌面移走 "+selected.Length+" 项，按类别存入 %LOCALAPPDATA%\\Foldspace\\Snapshots 下的本次归档。其他地方引用旧路径的链接可能失效。可逐批复原。\n\n"+
                         String.Join("\n",selected.Take(10).Select(x=>x.Name+" → "+x.Category)),"确认整理",MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;

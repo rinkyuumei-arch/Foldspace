@@ -5,6 +5,8 @@ $dir=(New-Item -ItemType Directory -Name ([guid]::NewGuid())).FullName
 $layout="$dir\layout.xml"
 Set-Content $layout '<layout/>'
 Set-Content "$dir\old.pdf" 'old'
+Set-Content "$dir\keep.pdf" 'before monitoring'
+Set-Content "$dir\draft.pdf" 'old version'
 $r=[WatchRules]::new(2,'pdf','skip.pdf')
 $frame=New-Object Windows.Threading.DispatcherFrame
 $clock=[Diagnostics.Stopwatch]::StartNew()
@@ -17,6 +19,10 @@ $watch=[DesktopEvents]::new($dir,$layout,$r,{
 },{param($ex) $script:result=$ex.Message;$frame.Continue=$false})
 try{
  Add-Content "$dir\old.pdf" 'edit'
+ Rename-Item -LiteralPath "$dir\keep.pdf" -NewName 'renamed.pdf'
+ Rename-Item -LiteralPath "$dir\draft.pdf" -NewName 'draft.old'
+ Set-Content "$dir\draft.tmp" 'editor replacement'
+ Rename-Item -LiteralPath "$dir\draft.tmp" -NewName 'draft.pdf'
  Set-Content "$dir\skip.pdf" 'skip'
  Set-Content "$dir\new.tmp" 'new'
  Rename-Item "$dir\new.tmp" 'new.pdf'

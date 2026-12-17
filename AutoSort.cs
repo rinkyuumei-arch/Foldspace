@@ -132,11 +132,22 @@ public sealed class ArrivalQueue {
         return ready;
     }
 
+    internal static HashSet<string> ProtectedPaths(XElement layout){
+        var targets=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var item in layout.Descendants("item")){
+            string target=(string)item.Attribute("target");
+            // Only drive-rooted files can refer to the local desktop. Don't
+            // try to resolve shell identifiers, URLs or network paths.
+            if(target.Length<3||target[1]!=':'||(target[2]!='\\'&&target[2]!='/'))continue;
+            targets.Add(Path.GetFullPath(target));
+        }
+        return targets;
+    }
     public static void Protect(Dictionary<string,string> ready,string dir,string layout){
-        var targets=new HashSet<string>(FirstRun.Read(layout).Descendants("item").Select(x=>(string)x.Attribute("target")),StringComparer.OrdinalIgnoreCase);
+        var targets=ProtectedPaths(FirstRun.Read(layout));
         foreach(string name in ready.Keys.ToArray()){
             string path=Path.Combine(dir,name);
-            if(targets.Contains(path)||Stamp(path)!=ready[name])ready.Remove(name);
+            if(targets.Contains(Path.GetFullPath(path))||Stamp(path)!=ready[name])ready.Remove(name);
         }
     }
 }
@@ -226,6 +237,9 @@ public sealed class DesktopEvents : IDisposable {
     readonly DispatcherTimer timer=new DispatcherTimer();
     readonly FileSystemWatcher watcher;
     readonly ArrivalQueue queue=new ArrivalQueue();
+    // Keep the original names protected for this session. Editors may
+    // replace a document via delete + rename instead of a Changed event.
+    readonly HashSet<string> existing=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     readonly string dir,layout;
     readonly WatchRules rules;
     readonly Func<Dictionary<string,string>,Task> handle;
@@ -239,16 +253,28 @@ public sealed class DesktopEvents : IDisposable {
             IncludeSubdirectories=false
         };
         watcher.Created+=Notice;watcher.Changed+=Notice;watcher.Deleted+=Notice;
-        watcher.Renamed+=(s,e)=>{Post(e.OldName,WatcherChangeTypes.Deleted);Post(e.Name,WatcherChangeTypes.Created);};
+        watcher.Renamed+=(s,e)=>Post(e.Name,WatcherChangeTypes.Renamed,e.OldName);
         watcher.Error+=(s,e)=>dispatcher.BeginInvoke(new Action(()=>{if(!disposed)fail(e.GetException());}));
         timer.Tick+=Tick;
-        try{watcher.EnableRaisingEvents=true;}catch{Dispose();throw;}
+        try{
+            watcher.EnableRaisingEvents=true;
+            foreach(var path in Directory.EnumerateFileSystemEntries(dir))existing.Add(Path.GetFileName(path));
+        }catch{Dispose();throw;}
     }
     void Notice(object sender,FileSystemEventArgs e){Post(e.Name,e.ChangeType);}
-    void Post(string name,WatcherChangeTypes type){
+    void Post(string name,WatcherChangeTypes type,string oldName=null){
         dispatcher.BeginInvoke(new Action(()=>{
             if(disposed)return;
-            try{queue.Notice(dir,rules,name,type,DateTime.UtcNow);Schedule();}
+            try{
+                var now=DateTime.UtcNow;
+                if(type==WatcherChangeTypes.Renamed){
+                    queue.Notice(dir,rules,oldName,WatcherChangeTypes.Deleted,now);
+                    if(String.IsNullOrEmpty(oldName)||existing.Contains(oldName))existing.Add(name);
+                    type=WatcherChangeTypes.Created;
+                }
+                queue.Notice(dir,rules,name,existing.Contains(name)?WatcherChangeTypes.Deleted:type,now);
+                Schedule();
+            }
             catch(Exception ex){fail(ex);}
         }));
     }

@@ -369,13 +369,19 @@ partial class Foldspace {
   }
   public void Verify(string style){
    Capture(style);
-   foreach(var query in new[]{"m","mi","min","ming","ming'","ming'c","ming'ch","ming'cha","ming'chao","ming chao","MINGCHAO","chao","鸣潮"}){
+   bool full;
+   using(var probe=new Romanizer())full=probe.Spell("鸣潮").Length!=0;
+   if(style=="classic")System.IO.File.WriteAllText("search.log",full?"ICU full pinyin":"ICU unavailable, fallback only");
+   var queries=full?new[]{"m","mi","min","ming","ming'","ming'c","ming'ch","ming'cha","ming'chao","ming chao","MINGCHAO","chao","鸣潮"}:new[]{"m","鸣潮"};
+   foreach(var query in queries){
     input.Text=query;
     if(!hits.Any(x=>NameOf(x.Item)=="鸣潮")||(query.Length>1&&NameOf(hits[0].Item)!="鸣潮"))
      throw new Exception("live search "+query);
    }
-   input.Text="youxi";
-   if(hits.Length!=3||hits[0].Item.Name!="group")throw new Exception("group spelling");
+   if(full){
+    input.Text="youxi";
+    if(hits.Length!=3||hits[0].Item.Name!="group")throw new Exception("group spelling");
+   }
    input.Text="mc";
    if(hits.Length!=1||NameOf(hits[0].Item)!="鸣潮")throw new Exception("initials");
    input.Text="游戏";

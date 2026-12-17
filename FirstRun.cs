@@ -33,12 +33,19 @@ internal static class FirstRun {
     static void Write(string path,XElement layout,string backup){
         Validate(layout);
         string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
-        using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
-            layout.Save(output);output.Flush(true);
+        bool created=false;
+        try{
+            using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                created=true;
+                layout.Save(output);output.Flush(true);
+            }
+            Read(temp);
+            if(backup==null)File.Move(temp,path);
+            else File.Replace(temp,path,backup);
+            created=false;
+        }finally{
+            if(created&&File.Exists(temp))File.Delete(temp);
         }
-        Read(temp);
-        if(backup==null)File.Move(temp,path);
-        else File.Replace(temp,path,backup);
     }
     public static void Save(string path,XElement layout){
         Read(path); // Never rotate an unreadable file into the last good backup.

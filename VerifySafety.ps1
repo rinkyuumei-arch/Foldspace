@@ -23,6 +23,12 @@ $kept=Get-ChildItem $base -Filter '*.damaged-*'
 if((Get-FileHash $kept.FullName).Hash -ne $badHash -or ([xml](Get-Content $file -Raw)).layout.group.item.name -ne 'Demo'){throw 'backup recovery'}
 $first.GetMethod('Save').Invoke($null,@($file,[System.Xml.Linq.XElement]::Parse('<layout theme="mist"/>')))
 if(([xml](Get-Content "$file.bak" -Raw)).layout.theme -ne 'glaze'){throw 'backup rotation'}
+$savedHash=(Get-FileHash $file).Hash
+$locked=[IO.File]::Open($file,'Open','Read','Read')
+try{
+    ExpectFailure {$first.GetMethod('Save').Invoke($null,@($file,[System.Xml.Linq.XElement]::Parse('<layout theme="ivory"/>')))} 'locked layout'
+}finally{$locked.Dispose()}
+if((Get-FileHash $file).Hash -ne $savedHash -or (Get-ChildItem $base -Filter 'layout.xml.*.tmp')){throw 'failed save changed layout or left personal data'}
 Set-Content $file '<layout><group/></layout>'
 Set-Content "$file.bak" '<broken>'
 $before=(Get-FileHash $file).Hash
@@ -59,4 +65,29 @@ $b=$db.Prepare($rows,$icons)
 Add-Content "$desk\b.png" 'edited again'
 ExpectFailure {$db.Complete($b,$icons)} 'edited before completion'
 if(Test-Path "$b\restored"){throw 'incorrect completion'}
-'PASS backup recovery, validation, stale preview, pending guard, selective positions, retry, replay, final content verification'
+$db=[Snapshots]::new($desk,"$base\journal-check")
+Set-Content "$desk\b.png" 'fresh sample'
+$b=$db.Prepare([DesktopPreview]::Scan($desk,$desk).ToArray(),$icons)
+[void]$db.Transfer($b,$false)
+[void]$db.Transfer($b,$true)
+$journal=Join-Path $b 'restoring'
+$originalJournal=[IO.File]::ReadAllBytes($journal)
+Set-Content -LiteralPath $journal -Value '<icons/>'
+ExpectFailure {$db.Complete($b,[System.Xml.Linq.XElement]::Parse('<icons/>'))} 'blank position journal'
+if(Test-Path "$b\restored"){throw 'false completion after blank record'}
+[IO.File]::WriteAllBytes($journal,$originalJournal)
+$db.Complete($b,$icons)
+# Simulate an interrupted restore written before the journal count existed.
+$db=[Snapshots]::new($desk,"$base\legacy-check")
+$b=$db.Prepare([DesktopPreview]::Scan($desk,$desk).ToArray(),$icons)
+[void]$db.Transfer($b,$false)
+[void]$db.Transfer($b,$true)
+foreach($record in 'snapshot.xml','restoring'){
+    $legacy=[System.Xml.Linq.XElement]::Load("$b\$record")
+    $legacy.SetAttributeValue('journal',$null)
+    $legacy.SetAttributeValue('count',$null)
+    $legacy.Save("$b\$record")
+}
+[void]$db.Transfer($b,$true)
+$db.Complete($b,$icons)
+'PASS backup recovery, locked save, validation, stale preview, pending guard, selective positions, retry, replay, journal integrity, legacy restore'
