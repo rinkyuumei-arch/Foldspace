@@ -49,6 +49,7 @@ partial class Foldspace {
   readonly bool testing;
   readonly StackPanel nav=new StackPanel(),body=new StackPanel();
   readonly TextBlock title=Label("",24,"#F7F3EA");
+  readonly Button healthButton;
   readonly string[] tabs={"外观与布局","常规与行为","入口管理","整理与复原","关于"};
   readonly Button[] links=new Button[5];
   readonly Border preview=new Border{CornerRadius=new CornerRadius(16),Margin=new Thickness(20,0,0,0),
@@ -114,7 +115,10 @@ partial class Foldspace {
     links[i].Height=41;nav.Children.Add(links[i]);
    }
    var main=new DockPanel{Margin=new Thickness(27,24,20,12)};frame.Children.Add(main);
-   title.Margin=new Thickness(0,0,0,14);Side(main,title,Dock.Top);
+   var header=new DockPanel();Side(main,header,Dock.Top);
+   healthButton=Btn("入口健康检查",()=>Health());
+   Side(header,healthButton,Dock.Right);
+   title.Margin=new Thickness(0,0,0,14);header.Children.Add(title);
    var foot=new DockPanel{Margin=new Thickness(0,18,0,0)};
    Side(main,foot,Dock.Bottom);
    Side(foot,Btn("恢复偏好默认值",Defaults),Dock.Left);
@@ -134,6 +138,7 @@ partial class Foldspace {
   }
   void RenderPage(){
    manager.Visibility=page==2?Visibility.Visible:Visibility.Collapsed;
+   healthButton.Visibility=manager.Visibility;
    title.Text=tabs[page];body.Children.Clear();
    for(int i=0;i<links.Length;i++)Paint(links[i],i==page);
    preview.Visibility=page==0?Visibility.Visible:Visibility.Collapsed;

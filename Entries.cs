@@ -361,7 +361,7 @@ partial class Foldspace {
    var png=new System.Windows.Media.Imaging.PngBitmapEncoder();png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
    using(var stream=File.Create("entries.local.png"))png.Save(stream);
    var prior=app.root;
-   CheckPersonalization();CheckBatch();
+   Health(true);CheckHealth();CheckPersonalization();CheckBatch();
    app.root=new XElement("layout");current=app.root;
    string a=System.Reflection.Assembly.GetExecutingAssembly().Location,b=System.IO.Path.GetDirectoryName(a);
    if(ApplyEntry(null,"Test",a,false)!=null||ApplyEntry(null,"Duplicate",a,false)==null||ApplyEntry(null,"Demo",b,false)!=null)throw new Exception("add");
@@ -388,10 +388,10 @@ partial class Foldspace {
    return String.IsNullOrWhiteSpace(name)?System.IO.Path.GetFileName(path):name;
   }
 
-  void AddPicker(){
+  bool AddPicker(XElement repair=null,Window parent=null){
    var prior=CaptureEntries();
    var frame=new DockPanel{Background=Background,Margin=new Thickness(22,16,15,12)};
-   var dlg=new Window{Owner=this,Title="添加入口  /  "+Folder(current),Background=Background,
+   var dlg=new Window{Owner=parent??this,Title=repair==null?"添加入口  /  "+Folder(current):"重新定位  /  "+NameOf(repair),Background=Background,
     FontFamily=FontFamily,Width=490,Height=Math.Min(644,SystemParameters.WorkArea.Height-20),
     WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,Content=frame};
    dlg.SourceInitialized+=(s,e)=>MatchCaption(dlg);
@@ -400,7 +400,12 @@ partial class Foldspace {
    var error=Label("",12,"#FFBEAC");
    var panel=new StackPanel();
    var scroll=Pane();scroll.Content=panel;frame.Children.Add(scroll);
-   var name=Field("");var path=Field("");var search=Field("");
+   var name=Field(repair==null?"":NameOf(repair));var path=Field("");var search=Field("");
+   if(repair!=null){
+    var old=Label("原目标  ·  "+Target(repair),12,"#B9BFCA");
+    old.TextWrapping=TextWrapping.NoWrap;old.TextTrimming=TextTrimming.CharacterEllipsis;old.ToolTip=Target(repair);
+    old.Margin=new Thickness(0,0,0,10);panel.Children.Add(old);
+   }
    string selectedApp=null,automatic="";
    var icon=new Image{Width=28,Height=28,Margin=new Thickness(0,0,10,7)};
    var chosen=new DockPanel{Visibility=Visibility.Collapsed};
@@ -469,10 +474,10 @@ partial class Foldspace {
    var hint=Label("搜索应用名称",12,"#979FAB");hint.Margin=new Thickness(11,0,0,7);hint.IsHitTestVisible=false;
    var box=new Grid();box.Children.Add(search);box.Children.Add(hint);panel.Children.Add(box);
    var results=new StackPanel();panel.Children.Add(results);results.Children.Add(Label("正在读取开始菜单…",12));
-   var ok=Btn("添加",()=>{
+   var ok=Btn(repair==null?"添加":"更新入口",()=>{
     string target=path.Text.Trim().Trim('"');
     if(name.Text.Trim()==""&&(File.Exists(target)||Directory.Exists(target)))name.Text=EntryName(target);
-    string problem=ApplyEntry(null,name.Text,target,false,selectedApp);
+    string problem=ApplyEntry(repair,name.Text,target,false,selectedApp);
     if(problem!=null){error.Text=problem;return;}
     dlg.DialogResult=true;
    },true);
@@ -534,7 +539,11 @@ partial class Foldspace {
     File.WriteAllText("picker.log","App count: "+catalog.Length);
     dlg.Close();
    };
-   if(dlg.ShowDialog()==true){Remember(prior);query.Clear();RefreshEntries(true);list.ScrollToBottom();}
+   if(dlg.ShowDialog()!=true)return false;
+   Remember(prior);
+   if(repair==null)query.Clear();
+   RefreshEntries(repair==null);if(repair==null)list.ScrollToBottom();
+   return true;
   }
   void Edit(XElement item,bool group=false){
    if(item==null&&!group){AddPicker();return;}

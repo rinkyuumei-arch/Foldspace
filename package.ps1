@@ -5,7 +5,7 @@ $source=$PSScriptRoot
 $stage=Join-Path ([IO.Path]::GetTempPath()) ("Foldspace-build-"+[guid]::NewGuid().ToString('N'))
 $bin=Join-Path $stage 'app'
 $null=New-Item -ItemType Directory -Path $bin
-foreach($name in 'build.ps1','Foldspace.ico','Foldspace.cs','Symbols.cs','DesktopPreview.cs','DesktopView.cs','Snapshots.cs','AutoSort.cs','WindowsIntegration.cs','Glaze.cs','Orbit.cs','Settings.cs','Entries.cs','Personalization.cs','FirstRun.cs'){
+foreach($name in 'build.ps1','Foldspace.ico','Foldspace.cs','Symbols.cs','DesktopPreview.cs','DesktopView.cs','Snapshots.cs','AutoSort.cs','WindowsIntegration.cs','Glaze.cs','Orbit.cs','Settings.cs','Entries.cs','Personalization.cs','Health.cs','FirstRun.cs'){
     Copy-Item -LiteralPath (Join-Path $source $name) -Destination $stage
 }
 Push-Location $stage
