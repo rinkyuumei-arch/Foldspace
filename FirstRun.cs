@@ -21,7 +21,8 @@ internal static class FirstRun {
             throw new InvalidDataException("布局结构不完整。");
     }
     public static XElement Read(string path){
-        var settings=new System.Xml.XmlReaderSettings{DtdProcessing=System.Xml.DtdProcessing.Prohibit,MaxCharactersInDocument=8388608};
+        // Layout data lives in attributes. Indentation must not become nodes when reordering entries.
+        var settings=new System.Xml.XmlReaderSettings{DtdProcessing=System.Xml.DtdProcessing.Prohibit,MaxCharactersInDocument=8388608,IgnoreWhitespace=true};
         using(var input=File.OpenRead(path))
         using(var reader=System.Xml.XmlReader.Create(input,settings)){
             var layout=XElement.Load(reader);

@@ -27,12 +27,12 @@ partial class Foldspace {
    inSettings=false;hold=false;away=0;RestoreDock();Build();Reveal();
   }
  }
- sealed class Center : Window {
+ sealed partial class Center : Window {
   [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
   static extern int DwmSetWindowAttribute(IntPtr window,int attribute,ref int value,int size);
-  void MatchCaption(){
+  void MatchCaption(Window window){
    if(SystemParameters.HighContrast)return;
-   var hwnd=new System.Windows.Interop.WindowInteropHelper(this).Handle;
+   var hwnd=new System.Windows.Interop.WindowInteropHelper(window).Handle;
    // DWM colors are COLORREF (BGR). Older Windows builds may only support dark mode.
    int dark=1,caption=0x221C19,text=0xEAF3F7,border=0x36302B;
    int mode=DwmSetWindowAttribute(hwnd,20,ref dark,4);
@@ -48,8 +48,8 @@ partial class Foldspace {
   readonly bool testing;
   readonly StackPanel nav=new StackPanel(),body=new StackPanel();
   readonly TextBlock title=Label("",24,"#F7F3EA");
-  readonly string[] tabs={"外观与布局","常规与行为","整理与复原","关于"};
-  readonly Button[] links=new Button[4];
+  readonly string[] tabs={"外观与布局","常规与行为","入口管理","整理与复原","关于"};
+  readonly Button[] links=new Button[5];
   readonly Border preview=new Border{CornerRadius=new CornerRadius(16),Margin=new Thickness(20,0,0,0),
    Background=new LinearGradientBrush(Color.FromRgb(87,101,122),Color.FromRgb(39,41,51),65)};
   int page;
@@ -95,7 +95,7 @@ partial class Foldspace {
    Closed+=(s,e)=>{preview.Child=null;app.Close();};Owner=owner;Title="Foldspace  /  设置中心";
    Width=858;Height=Math.Min(660,SystemParameters.WorkArea.Height-24);MinWidth=660;MinHeight=440;
    WindowStartupLocation=WindowStartupLocation.CenterScreen;
-   SourceInitialized+=(s,e)=>MatchCaption();
+   SourceInitialized+=(s,e)=>MatchCaption(this);
    Background=Ink("#191C22");FontFamily=new FontFamily("Microsoft YaHei UI");
    UseLayoutRounding=true;
    try{login=initialLogin=LoginShortcut.Read(LoginShortcut.Location);}catch(Exception ex){loginError=ex.Message;}
@@ -105,7 +105,7 @@ partial class Foldspace {
    name.Children.Add(new Image{Source=Symbols.Art("cube"),Width=33,Height=33,HorizontalAlignment=HorizontalAlignment.Left});
    name.Children.Add(Label("Foldspace",21,"#F5E7D0"));
    Side(side,name,Dock.Top);
-   var ver=Label("v0.14.2    /    本地运行",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
+   var ver=Label("v0.15.0    /    本地运行",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
    nav.Margin=new Thickness(14,8,7,0);side.Children.Add(nav);
    for(int i=0;i<tabs.Length;i++){
     int ix=i;
@@ -121,7 +121,9 @@ partial class Foldspace {
    var cancel=Btn("取消",Close);cancel.IsCancel=true;Side(foot,cancel,Dock.Right);
    foot.Children.Add(new Border());
    preview.Width=242;Side(main,preview,Dock.Right);
-   main.Children.Add(new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+   var pages=new Grid();main.Children.Add(pages);
+   pages.Children.Add(new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+   pages.Children.Add(manager);InitEntries();
    Loaded+=(s,e)=>{RenderPage();if(testing)RunChecks();};
   }
   void Set(string name,object value){app.root.SetAttributeValue(name,value);}
@@ -130,6 +132,7 @@ partial class Foldspace {
    login=false;page=0;RenderPage();
   }
   void RenderPage(){
+   manager.Visibility=page==2?Visibility.Visible:Visibility.Collapsed;
    title.Text=tabs[page];body.Children.Clear();
    for(int i=0;i<links.Length;i++)Paint(links[i],i==page);
    preview.Visibility=page==0?Visibility.Visible:Visibility.Collapsed;
@@ -191,6 +194,8 @@ partial class Foldspace {
     slider.ValueChanged+=(s,e)=>{Set("edgeDelay",(int)slider.Value);show();};
     show();body.Children.Add(slider);
    }else if(page==2){
+    RefreshEntries();
+   }else if(page==3){
     var sorter=live.sorting;
     Section("文件监测");Note(sorter==null?"测试模式":sorter.Description);
     Section("本次运行的监测结果");Note(sorter==null||String.IsNullOrEmpty(sorter.Status)?"暂无记录":sorter.Status);
@@ -240,7 +245,8 @@ partial class Foldspace {
    var orbitPng=new PngBitmapEncoder();orbitPng.Frames.Add(BitmapFrame.Create(arc));
    using(var stream=File.Create("center-orbit.local.png"))orbitPng.Save(stream);
    if((string)Draft().Attribute("theme")!="ivory"||!app.Orbit)throw new Exception("style draft");
-   for(page=1;page<4;page++){RenderPage();UpdateLayout();}
+   CheckEntries();
+   for(page=1;page<tabs.Length;page++){RenderPage();UpdateLayout();}
    Defaults();
    if(app.Orbit||app.StyleKey!="classic"||!entries.SequenceEqual(app.root.Elements().Select(e=>e.ToString())))throw new Exception("settings reset");
    Close();
