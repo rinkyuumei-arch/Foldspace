@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.IO;
 using System.Windows;
@@ -24,6 +25,159 @@ partial class Foldspace {
     VerticalContentAlignment=VerticalAlignment.Center,Padding=new Thickness(9,0,9,0),Margin=new Thickness(0,0,7,7)};
   }
   string Folder(XElement g){return g==app.root?"常用":NameOf(g);}
+  // Only entry nodes belong to this history. Preferences may change on other pages.
+  sealed class EntryState {
+   public XElement tree;
+   public int folder;
+  }
+  readonly List<EntryState> undo=new List<EntryState>(),redo=new List<EntryState>();
+  readonly HashSet<XElement> selected=new HashSet<XElement>();
+  XElement pivot;
+  readonly DockPanel batch=new DockPanel();
+  readonly TextBlock countLabel=Label("",12,"#E4C58F");
+  Button back,forward;
+  readonly Grid surface=new Grid{Background=Brushes.Transparent};
+  readonly Border band=new Border{BorderBrush=Ink("#E4C58F"),BorderThickness=new Thickness(1),
+   Background=Ink("#30E4C58F"),Visibility=Visibility.Collapsed,IsHitTestVisible=false};
+  Point? origin;
+  XElement pressed;
+  HashSet<XElement> initial;
+  EntryState CaptureEntries(){
+   return new EntryState{tree=new XElement("layout",app.root.Elements()),
+    folder=Array.IndexOf(app.root.Elements("group").ToArray(),current)};
+  }
+  void Remember(EntryState prior){
+   if(XNode.DeepEquals(prior.tree,new XElement("layout",app.root.Elements())))return;
+   undo.Add(prior);if(undo.Count>50)undo.RemoveAt(0);
+   redo.Clear();
+  }
+  void RestoreEntries(bool reverse){
+   var from=reverse?undo:redo;
+   if(from.Count==0||dragged!=null||origin.HasValue)return;
+   (reverse?redo:undo).Add(CaptureEntries());
+   var saved=from.Last();from.RemoveAt(from.Count-1);
+   app.root.ReplaceNodes(saved.tree.Elements().Select(x=>new XElement(x)).ToArray());
+   current=saved.folder<0?app.root:app.root.Elements("group").ElementAt(saved.folder);
+   RefreshEntries(true);
+   status.Text=reverse?"已撤销上一步入口操作":"已重做入口操作";
+  }
+  XElement[] Selection(){return Matches().Where(selected.Contains).ToArray();}
+  void PaintSelection(){
+   foreach(var r in rows.Children.OfType<Border>()){
+    bool on=selected.Contains((XElement)r.Tag);
+    r.Background=on?selectedBrush:normalBrush;
+    var check=(TextBlock)((DockPanel)r.Child).Children[0];
+    check.Text=on?"✓":"□";check.Foreground=on?goldBrush:mutedBrush;
+   }
+   countLabel.Text="已选 "+selected.Count+" 项";
+   batch.Visibility=selected.Count==0?Visibility.Collapsed:Visibility.Visible;
+   back.IsEnabled=undo.Count>0;forward.IsEnabled=redo.Count>0;
+   back.Opacity=back.IsEnabled?1:.45;forward.Opacity=forward.IsEnabled?1:.45;
+  }
+  readonly Brush selectedBrush=Ink("#433B2F"),normalBrush=Ink("#20242C"),goldBrush=Ink("#E4C58F"),mutedBrush=Ink("#A1A7B3");
+  void Choose(XElement item,ModifierKeys mods){
+   var items=Matches().ToArray();
+   bool ctrl=(mods&ModifierKeys.Control)!=0;
+   if((mods&ModifierKeys.Shift)!=0&&pivot!=null&&items.Contains(pivot)){
+    int a=Array.IndexOf(items,pivot),b=Array.IndexOf(items,item);
+    if(!ctrl)selected.Clear();
+    selected.UnionWith(items.Skip(Math.Min(a,b)).Take(Math.Abs(a-b)+1));
+   }else{
+    if(!ctrl)selected.Clear();
+    if(!selected.Add(item))selected.Remove(item);
+    pivot=item;
+   }
+   PaintSelection();
+  }
+  void RemoveEntries(XElement[] items){
+   if(items.Length==0)return;
+   var prior=CaptureEntries();
+   foreach(var item in items)item.Remove();
+   Remember(prior);RefreshEntries();
+  }
+  void MoveMany(XElement[] items,XElement dest,XElement anchor,bool after){
+   if(items.Length==0||items.Contains(anchor))return;
+   var prior=CaptureEntries();
+   int moved=0,conflicts=0;
+   foreach(var item in items){
+    if(anchor==null&&item.Parent==dest)continue;
+    if(!app.Place(item,dest,anchor,after)){conflicts++;continue;}
+    if(after&&anchor!=null)anchor=item;
+    moved++;
+   }
+   Remember(prior);RefreshEntries();
+   status.Text="已移动 "+moved+" 项"+(conflicts>0?"，"+conflicts+" 项目标重复，保留原位":"")+"。保存设置后生效。";
+  }
+  bool EntryKey(Key key,ModifierKeys mods,bool editing){
+   if(page!=2||editing||dragged!=null||origin.HasValue)return false;
+   if(mods==ModifierKeys.Control){
+    if(key==Key.A){selected.UnionWith(Matches());PaintSelection();}
+    else if(key==Key.Z||key==Key.Y)RestoreEntries(key==Key.Z);
+    else return false;
+    return true;
+   }
+   if(key!=Key.Escape||selected.Count==0)return false;
+   selected.Clear();pivot=null;PaintSelection();return true;
+  }
+  void SetupBatch(){
+   var strip=new DockPanel();
+   Side(manager,strip,Dock.Top);
+   back=Btn("撤销",()=>RestoreEntries(true));forward=Btn("重做",()=>RestoreEntries(false));
+   back.ToolTip="Ctrl + Z";forward.ToolTip="Ctrl + Y";
+   Side(strip,forward,Dock.Right);Side(strip,back,Dock.Right);
+   strip.Children.Add(status);
+   Side(manager,batch,Dock.Bottom);
+   batch.Margin=new Thickness(0,8,0,0);
+   Side(batch,Btn("取消选择",()=>{selected.Clear();pivot=null;PaintSelection();}),Dock.Right);
+   Side(batch,Btn("移除",()=>{
+    var items=Selection();
+    if(MessageBox.Show(this,"移除选中的 "+items.Length+" 个入口？原文件会保留。","批量移除",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)RemoveEntries(items);
+   }),Dock.Right);
+   Button move=null;
+   move=Btn("移动到…",()=>{
+    var menu=new ContextMenu{PlacementTarget=move,Placement=System.Windows.Controls.Primitives.PlacementMode.Top};
+    foreach(var g in new[]{app.root}.Concat(app.root.Elements("group")))AddMenu(menu,Folder(g),()=>MoveMany(Selection(),g,null,false));
+    menu.IsOpen=true;
+   },true);
+   Side(batch,move,Dock.Right);batch.Children.Add(countLabel);
+   list.Focusable=true;
+   PreviewKeyDown+=(s,e)=>{if(EntryKey(e.Key,Keyboard.Modifiers,query.IsKeyboardFocusWithin))e.Handled=true;};
+   var overlay=new Canvas{IsHitTestVisible=false};overlay.Children.Add(band);
+   surface.Children.Add(rows);surface.Children.Add(overlay);list.Content=surface;
+   surface.MouseLeftButtonDown+=(s,e)=>StartBand(e,null);
+   surface.MouseMove+=(s,e)=>{
+    if(!origin.HasValue)return;
+    var p=e.GetPosition(surface);
+    if((p-origin.Value).Length<SystemParameters.MinimumVerticalDragDistance&&band.Visibility!=Visibility.Visible)return;
+    double y=e.GetPosition(list).Y;
+    if(y<16)list.LineUp();else if(y>list.ActualHeight-16)list.LineDown();
+    UpdateBand(new Rect(origin.Value,p));
+   };
+   surface.MouseLeftButtonUp+=(s,e)=>{
+    if(!origin.HasValue)return;
+    if(band.Visibility!=Visibility.Visible){
+     if(pressed!=null)Choose(pressed,Keyboard.Modifiers|ModifierKeys.Control);
+     else{selected.Clear();pivot=null;PaintSelection();}
+    }else pivot=Selection().FirstOrDefault();
+    surface.ReleaseMouseCapture();e.Handled=true;
+   };
+   surface.LostMouseCapture+=(s,e)=>{if(e.OriginalSource==surface){origin=null;initial=null;band.Visibility=Visibility.Collapsed;}};
+  }
+  void StartBand(MouseButtonEventArgs e,XElement item){
+   e.Handled=true;list.Focus();
+   if(!surface.CaptureMouse())return;
+   origin=e.GetPosition(surface);pressed=item;
+   initial=(Keyboard.Modifiers&ModifierKeys.Control)!=0?new HashSet<XElement>(selected):new HashSet<XElement>();
+  }
+  void UpdateBand(Rect rect){
+   Canvas.SetLeft(band,rect.Left);Canvas.SetTop(band,rect.Top);
+   band.Width=rect.Width;band.Height=rect.Height;band.Visibility=Visibility.Visible;
+   selected.Clear();selected.UnionWith(initial);
+   foreach(var row in rows.Children.OfType<Border>()){
+    if(rect.IntersectsWith(new Rect(row.TranslatePoint(new Point(),surface),row.RenderSize)))selected.Add((XElement)row.Tag);
+   }
+   PaintSelection();
+  }
   void InitEntries(){
    current=app.root;
    var tools=new DockPanel();
@@ -33,10 +187,10 @@ partial class Foldspace {
    var hint=Label("搜索全部入口",12,"#979FAB");hint.Margin=new Thickness(11,0,0,7);hint.IsHitTestVisible=false;
    var search=new Grid();search.Children.Add(query);search.Children.Add(hint);tools.Children.Add(search);
    query.TextChanged+=(s,e)=>{hint.Visibility=query.Text.Length==0?Visibility.Visible:Visibility.Hidden;RefreshEntries(true);};
-   status.Margin=new Thickness(0,5,0,12);Side(manager,status,Dock.Top);
+   status.Margin=new Thickness(0,5,0,12);SetupBatch();
    var left=Pane();left.Width=136;left.Content=folders;left.Margin=new Thickness(0,0,10,0);
    Side(manager,left,Dock.Left);
-   list.Content=rows;manager.Children.Add(list);
+   manager.Children.Add(list);
    list.PreviewDragOver+=(s,e)=>{
     if(dragged==null)return;
     double y=e.GetPosition(list).Y;
@@ -50,6 +204,7 @@ partial class Foldspace {
     ||Target(i).IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0);
   }
   void RefreshEntries(bool reset=false){
+   selected.Clear();pivot=null;
    if(reset)list.ScrollToTop();
    folders.Children.Clear();rows.Children.Clear();
    foreach(var g in new[]{app.root}.Concat(app.root.Elements("group"))){
@@ -65,26 +220,28 @@ partial class Foldspace {
    }
    bool search=query.Text.Trim().Length>0;
    var items=Matches().ToArray();
-   status.Text=(search?"全部分组":Folder(current))+"  /  "+items.Length+"     拖到左侧分组移动"+(search?"，清空搜索后可排序":"，拖到行间排序");
+   status.Text=(search?"全部分组":Folder(current))+"  /  "+items.Length+"    拖动方框可框选，拖动名称可移动";
    foreach(var item in items)rows.Children.Add(EntryRow(item,search));
    if(items.Length==0)rows.Children.Add(Label(search?"没有匹配的入口":"这里还没有入口，点击上方添加。"));
+   PaintSelection();
   }
   void MoveEntry(XElement dest,XElement anchor,bool after){
    if(dragged==null||dragged==anchor)return;
-   if(!app.Place(dragged,dest,anchor,after)){status.Text="目标分组已有相同入口，已保留原位置。";return;}
-   RefreshEntries();
-   if(anchor==null)status.Text="已移到「"+Folder(dest)+"」，保存设置后生效。";
+   MoveMany(selected.Contains(dragged)?Selection():new[]{dragged},dest,anchor,after);
   }
   Border EntryRow(XElement item,bool search){
    var line=new DockPanel();
    var row=new Border{Child=line,CornerRadius=new CornerRadius(8),Background=Ink("#20242C"),
     Margin=new Thickness(0,0,7,5),Padding=new Thickness(8,4,0,4),BorderThickness=new Thickness(0,2,0,2),
     BorderBrush=Brushes.Transparent,AllowDrop=!search};
-   var grip=Label("⠿",16,"#A1A7B3");grip.Width=21;Side(line,grip,Dock.Left);
+   row.Tag=item;
+   var grip=Label("□",16,"#A1A7B3");grip.Width=24;grip.Cursor=Cursors.Hand;
+   grip.Background=Brushes.Transparent;grip.ToolTip="点击多选，按住拖动框选";
+   grip.MouseLeftButtonDown+=(s,e)=>StartBand(e,item);Side(line,grip,Dock.Left);
    Side(line,new Image{Source=app.ReadIcon(Target(item)),Width=25,Height=25,Margin=new Thickness(0,0,10,0)},Dock.Left);
    var remove=Btn("移除",()=>{
     if(MessageBox.Show(this,"从「"+Folder(item.Parent)+"」移除「"+NameOf(item)+"」？原文件会保留。","移除入口",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes){
-     item.Remove();RefreshEntries();
+     RemoveEntries(new[]{item});
     }
    });
    var edit=Btn("编辑",()=>Edit(item));
@@ -98,19 +255,28 @@ partial class Foldspace {
    line.Children.Add(names);
    line.ToolTip=NameOf(item)+"\n"+Target(item);
    Point? start=null;
-   line.MouseLeftButtonDown+=(s,e)=>start=e.GetPosition(line);
-   line.PreviewMouseLeftButtonUp+=(s,e)=>start=null;
+   bool single=false;
+   line.MouseLeftButtonDown+=(s,e)=>{
+    e.Handled=true;list.Focus();single=Keyboard.Modifiers==ModifierKeys.None&&selected.Contains(item);
+    if(!single)Choose(item,Keyboard.Modifiers);
+    if(selected.Contains(item)&&line.CaptureMouse())start=e.GetPosition(line);
+   };
+   line.LostMouseCapture+=(s,e)=>start=null;
+   line.MouseLeftButtonUp+=(s,e)=>{
+    if(!start.HasValue)return;
+    line.ReleaseMouseCapture();if(single)Choose(item,ModifierKeys.None);e.Handled=true;
+   };
    line.MouseMove+=(s,e)=>{
     if(!start.HasValue||e.LeftButton!=MouseButtonState.Pressed||dragged!=null)return;
     var delta=e.GetPosition(line)-start.Value;
     if(Math.Abs(delta.X)<SystemParameters.MinimumHorizontalDragDistance&&Math.Abs(delta.Y)<SystemParameters.MinimumVerticalDragDistance)return;
-    start=null;dragged=item;
+    start=null;line.ReleaseMouseCapture();dragged=item;
     try{DragDrop.DoDragDrop(line,new DataObject("Foldspace.Manager",NameOf(item)),DragDropEffects.Move);}
     finally{dragged=null;row.BorderBrush=Brushes.Transparent;}
    };
    row.DragOver+=(s,e)=>{
     e.Handled=true;e.Effects=DragDropEffects.None;
-    if(dragged==null||dragged==item)return;
+    if(dragged==null||dragged==item||selected.Contains(item))return;
     e.Effects=DragDropEffects.Move;
     row.BorderBrush=Ink("#E4C58F");
     bool after=e.GetPosition(row).Y>=row.ActualHeight/2;
@@ -142,13 +308,48 @@ partial class Foldspace {
    }
    item.SetAttributeValue("target",path);item.SetAttributeValue("name",name);return null;
   }
+  void CheckBatch(){
+   app.root=XElement.Parse("<layout><item name='One' target='a'/><item name='Two' target='b'/><item name='Three' target='c'/><item name='Four' target='d'/><group name='Demo'><item name='Five' target='B'/></group></layout>");
+   current=app.root;undo.Clear();redo.Clear();RefreshEntries(true);UpdateLayout();
+   var all=Matches().ToArray();var original=Draft();
+   Choose(all[0],ModifierKeys.None);Choose(all[2],ModifierKeys.Shift);Choose(all[1],ModifierKeys.Control);
+   if(!Selection().SequenceEqual(new[]{all[0],all[2]}))throw new Exception("range toggle");
+   initial=new HashSet<XElement>();
+   UpdateBand(new Rect(3,4,40,((Border)rows.Children[2]).TranslatePoint(new Point(0,8),surface).Y));
+   band.Visibility=Visibility.Collapsed;
+   if(!Selection().SequenceEqual(all.Take(3)))throw new Exception("marquee");
+   dragged=all[1];MoveEntry(app.root.Element("group"),null,false);dragged=null;
+   if(String.Join("",Matches().Select(Target))!="bd"||String.Join("",app.root.Element("group").Elements().Select(Target))!="Bac")throw new Exception("batch conflict");
+   var moved=Draft();Set("theme","mist");
+   if(EntryKey(Key.Z,ModifierKeys.Control,true))throw new Exception("search keyboard isolation");
+   EntryKey(Key.Z,ModifierKeys.Control,false);
+   if(app.StyleKey!="mist"||!XNode.DeepEquals(CaptureEntries().tree,original))throw new Exception("batch undo");
+   EntryKey(Key.Y,ModifierKeys.Control,false);
+   if(!XNode.DeepEquals(CaptureEntries().tree,moved))throw new Exception("batch redo");
+   RestoreEntries(true);
+   all=Matches().ToArray();MoveMany(all.Take(2).ToArray(),current,all.Last(),true);
+   if(redo.Count!=0||String.Join("",Matches().Select(Target))!="cdab")throw new Exception("batch reorder");
+   string saved=System.IO.Path.Combine(System.IO.Path.GetTempPath(),Guid.NewGuid().ToString("N")+".xml");
+   try{
+    original.Save(saved);FirstRun.Save(saved,Draft());
+    if(!XNode.DeepEquals(FirstRun.Read(saved),Draft())||!XNode.DeepEquals(FirstRun.Read(saved+".bak"),original))throw new Exception("batch persistence");
+   }finally{File.Delete(saved);File.Delete(saved+".bak");}
+   RestoreEntries(true);query.Text="o";EntryKey(Key.A,ModifierKeys.Control,false);RemoveEntries(Selection());
+   if(Matches().Any()||app.root.Descendants("item").Count()!=2)throw new Exception("filtered remove");
+   RestoreEntries(true);query.Clear();
+   if(!XNode.DeepEquals(CaptureEntries().tree,original))throw new Exception("remove undo");
+   undo.Clear();redo.Clear();
+  }
   void CheckEntries(){
    page=2;RenderPage();UpdateLayout();
+   current=app.root.Elements("group").OrderByDescending(g=>g.Elements().Count()).FirstOrDefault()??app.root;
+   RefreshEntries(true);selected.UnionWith(Matches().Take(3));PaintSelection();UpdateLayout();
    var bmp=new System.Windows.Media.Imaging.RenderTargetBitmap((int)ActualWidth,(int)ActualHeight,96,96,PixelFormats.Pbgra32);
    bmp.Render((UIElement)Content);
    var png=new System.Windows.Media.Imaging.PngBitmapEncoder();png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
    using(var stream=File.Create("entries.local.png"))png.Save(stream);
    var prior=app.root;
+   CheckBatch();
    app.root=new XElement("layout");current=app.root;
    string a=System.Reflection.Assembly.GetExecutingAssembly().Location,b=System.IO.Path.GetDirectoryName(a);
    if(ApplyEntry(null,"Test",a,false)!=null||ApplyEntry(null,"Duplicate",a,false)==null||ApplyEntry(null,"Demo",b,false)!=null)throw new Exception("add");
@@ -176,6 +377,7 @@ partial class Foldspace {
   }
 
   void AddPicker(){
+   var prior=CaptureEntries();
    var frame=new DockPanel{Background=Background,Margin=new Thickness(22,16,15,12)};
    var dlg=new Window{Owner=this,Title="添加入口  /  "+Folder(current),Background=Background,
     FontFamily=FontFamily,Width=490,Height=Math.Min(644,SystemParameters.WorkArea.Height-20),
@@ -320,10 +522,11 @@ partial class Foldspace {
     File.WriteAllText("picker.log","App count: "+catalog.Length);
     dlg.Close();
    };
-   if(dlg.ShowDialog()==true){query.Clear();RefreshEntries(true);list.ScrollToBottom();}
+   if(dlg.ShowDialog()==true){Remember(prior);query.Clear();RefreshEntries(true);list.ScrollToBottom();}
   }
   void Edit(XElement item,bool group=false){
    if(item==null&&!group){AddPicker();return;}
+   var prior=CaptureEntries();
    var panel=new StackPanel{Margin=new Thickness(22)};
    var dlg=new Window{Title=group?"新建分组":(item==null?"添加到 ":"编辑入口 · ")+Folder(item==null?current:item.Parent),
     Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=Background,FontFamily=FontFamily,
@@ -351,7 +554,7 @@ partial class Foldspace {
     dlg.DialogResult=true;
    },true);ok.IsDefault=true;buttons.Children.Add(ok);
    dlg.Loaded+=(s,e)=>name.Focus();
-   if(dlg.ShowDialog()==true){if(item==null)query.Clear();RefreshEntries(item==null);if(item==null&&!group)list.ScrollToBottom();}
+   if(dlg.ShowDialog()==true){Remember(prior);if(item==null)query.Clear();RefreshEntries(item==null);if(item==null&&!group)list.ScrollToBottom();}
   }
  }
 }
