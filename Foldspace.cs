@@ -26,7 +26,16 @@ partial class Foldspace : Window {
  static string file {get{return LayoutPath;}}
  XElement root,active;
  readonly bool previewOnly;
- Dictionary<string,ImageSource> icons=new Dictionary<string,ImageSource>();
+ const int IconLimit=96;
+ readonly Dictionary<string,ImageSource> icons=new Dictionary<string,ImageSource>();
+ readonly List<string> recentIcons=new List<string>(IconLimit);
+ void CacheIcon(string path,ImageSource image){
+  if(icons.ContainsKey(path))recentIcons.Remove(path);
+  if(recentIcons.Count==IconLimit){
+   icons.Remove(recentIcons[0]);recentIcons.RemoveAt(0);
+  }
+  recentIcons.Add(path);icons[path]=image;
+ }
  StackPanel rail=new StackPanel(),panel=new StackPanel();
  Border bar,fly,handle;
  Rect area;
@@ -131,13 +140,17 @@ partial class Foldspace : Window {
  }
  ImageSource ReadIcon(string path){
  ImageSource image;
- if(icons.TryGetValue(path,out image))return image;
+ if(icons.TryGetValue(path,out image)){
+  recentIcons.Remove(path);recentIcons.Add(path);return image;
+ }
  Factory f=null;IntPtr h=IntPtr.Zero;
  try{
  if(path.Contains("OpenAI.Codex_")){
  var logo=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"gpt.local.png");
  if(File.Exists(logo)){
- var png=new BitmapImage(new Uri(logo));png.Freeze();icons[path]=png;return png;
+ var png=new BitmapImage();png.BeginInit();png.CacheOption=BitmapCacheOption.OnLoad;
+ png.DecodePixelWidth=64;png.UriSource=new Uri(logo);png.EndInit();
+ png.Freeze();CacheIcon(path,png);return png;
  }}
  var id=typeof(Factory).GUID;
  if(SHCreateItemFromParsingName(path,IntPtr.Zero,ref id,out f)!=0)return null;
@@ -145,7 +158,7 @@ partial class Foldspace : Window {
  var src=Imaging.CreateBitmapSourceFromHBitmap(h,IntPtr.Zero,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());
  int stride=src.PixelWidth*4;byte[] bytes=new byte[stride*src.PixelHeight];src.CopyPixels(bytes,stride,0);
  image=BitmapSource.Create(src.PixelWidth,src.PixelHeight,96,96,PixelFormats.Bgra32,null,bytes,stride);
- image.Freeze();icons[path]=image;return image;
+ image.Freeze();CacheIcon(path,image);return image;
  }catch{return null;}finally{if(h!=IntPtr.Zero)DeleteObject(h);if(f!=null)Marshal.ReleaseComObject(f);}
  }
  static void AddMenu(ContextMenu m,string label,Action action){
@@ -397,7 +410,9 @@ partial class Foldspace : Window {
  ResetFold();
  if(!previewOnly){
   var targets=new HashSet<string>(root.Descendants("item").Select(Target),StringComparer.OrdinalIgnoreCase);
-  foreach(var key in icons.Keys.Where(k=>!targets.Contains(k)).ToArray())icons.Remove(key);
+  foreach(var key in icons.Keys.Where(k=>!targets.Contains(k)).ToArray()){
+   icons.Remove(key);recentIcons.Remove(key);
+  }
   var art=new HashSet<string>(root.Descendants().Attributes("art").Select(a=>a.Value));
   foreach(var key in artwork.Keys.Where(k=>!art.Contains(k)).ToArray())artwork.Remove(key);
  }
@@ -561,7 +576,7 @@ partial class Foldspace : Window {
  root=draft??FirstRun.Read(file);
  if(test)root.SetAttributeValue("layout","rail");
  area=SystemParameters.WorkArea;Width=380;Height=area.Height;Left=area.Right-Width;Top=area.Top;
- Title="Foldspace 0.18.0-local";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
+ Title="Foldspace 0.18.1-local";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
  ShowInTaskbar=false;Topmost=true;ShowActivated=false;ResizeMode=ResizeMode.NoResize;
  FontFamily=new FontFamily("Microsoft YaHei UI");UseLayoutRounding=false;SnapsToDevicePixels=true;
  var grid=new Grid();Content=grid;
@@ -602,6 +617,7 @@ if(Place(new XElement(gpt),ai,null,false))throw new Exception("duplicate");
 if(!Place(gpt,ai,first,true)||first.ElementsAfterSelf().First()!=gpt)throw new Exception("after");
 if(!Place(gpt,root,null,false)||!XNode.DeepEquals(root,original))throw new Exception("restore");
 if(!Place(new XElement("item",new XAttribute("target","sample")),ai,null,false))throw new Exception("external");
+await CheckOrbitMemory();
 root=sample;Build();groups=root.Elements("group").ToList();
 foreach(var g in groups){
  Expand(g);UpdateLayout();

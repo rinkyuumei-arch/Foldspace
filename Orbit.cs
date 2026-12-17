@@ -14,8 +14,37 @@ partial class Foldspace {
  Border hub;
  TextBlock orbitTitle;
  bool mirror;
+ async System.Threading.Tasks.Task CheckOrbitMemory(){
+  var sampleIcon=Symbol("cube");
+  for(int i=0;i<IconLimit;i++)CacheIcon("demo"+i,sampleIcon);
+  ReadIcon("demo0");CacheIcon("demo-extra",sampleIcon);
+  if(icons.Count!=IconLimit||recentIcons.Count!=IconLimit||!icons.ContainsKey("demo0")||icons.ContainsKey("demo1"))
+   throw new Exception("icon cache eviction");
+  var group=new XElement("group",new XAttribute("name","Large"));
+  for(int i=0;i<120;i++)
+   group.Add(new XElement("item",new XAttribute("name","Test "+i),new XAttribute("target","demo0")));
+  root=new XElement("layout",new XAttribute("layout","orbit"),group);
+  Build();Reveal();Expand(group);UpdateLayout();
+  var items=group.Elements().ToArray();
+  Action<int> check=start=>{
+   var tiles=outerArc.Children.OfType<Border>().Where(b=>b.Tag!=null).ToList();
+   var shown=tiles.Where(b=>b.Visibility==Visibility.Visible).OrderBy(b=>Canvas.GetTop(b)).Select(b=>b.Tag);
+   if(tiles.Count>10||!shown.SequenceEqual(items.Skip(start).Take(7)))throw new Exception("orbit range "+start);
+  };
+  check(0);outerArc.Shift(113,false);check(113);
+  outerArc.Shift(-50,false);check(63);
+  outerArc.Shift(2,true);await System.Threading.Tasks.Task.Delay(70);
+  outerArc.Shift(-4,true);await System.Threading.Tasks.Task.Delay(420);
+  check(61);outerArc.Shift(-120,false);check(0);
+  HidePanel();
+ }
  sealed class ArcList : Canvas {
   readonly Border[] tiles;
+  readonly XElement[] entries;
+  readonly Foldspace owner;
+  readonly bool isOuter;
+  int first,last;
+  XElement selectedGroup;
   readonly double radius,step;
   readonly int slots;
   readonly bool left;
@@ -28,8 +57,9 @@ partial class Foldspace {
   public ArcList(Foldspace app,XElement parent,bool outer){
    Width=350;Height=600;
    style=app.StyleKey;left=app.dockLeft;radius=outer?284:178;slots=outer?7:5;step=outer?.30:.465;
-   // The settings preview always shows phase zero. Keep the count for the track.
-   tiles=parent.Elements().Select((x,i)=>app.previewOnly&&i>=slots?new Border():app.Tile(x,!outer)).ToArray();
+   owner=app;isOuter=outer;
+   entries=parent.Elements().ToArray();
+   tiles=new Border[entries.Length];
    double end=End;
    var skin=Box(null,0);app.Skin(skin);
    Band(radius,-end,end,86,skin.BorderBrush);
@@ -37,11 +67,6 @@ partial class Foldspace {
    Band(radius+38,-end,end,1,Ink("#44"+app.Accent.Substring(1)));
    marker=Band(radius+38,-end,end,2.5,Ink(app.Accent));
    if(Limit==0)marker.Visibility=Visibility.Hidden;
-   foreach(var tile in tiles){
-    tile.RenderTransformOrigin=new Point(.5,.5);
-    tile.RenderTransform=new ScaleTransform();
-    Children.Add(tile);
-   }
    if(tiles.Length==0){
     var hint=app.Heading("拖入文件",12);hint.Width=76;
     Children.Add(hint);SetLeft(hint,X(radius,0)-38);SetTop(hint,291);
@@ -75,9 +100,33 @@ partial class Foldspace {
     StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round};
    Children.Add(path);return path;
   }
+  // Keep the same controls while visible. One extra slot on each side
+  // prepares the next icon before it starts fading into the arc.
+  void UpdateRange(double phase){
+   int pad=owner.previewOnly?0:1;
+   int start=Math.Max(0,(int)Math.Floor(phase)-pad);
+   int end=Math.Min(entries.Length,(int)Math.Ceiling(phase)+slots+pad);
+   if(start==first&&end==last)return;
+   for(int i=first;i<last;i++){
+    if(i>=start&&i<end)continue;
+    Children.Remove(tiles[i]);tiles[i]=null;
+   }
+   first=start;last=end;
+   for(int i=first;i<last;i++){
+    if(tiles[i]!=null)continue;
+    var tile=owner.Tile(entries[i],!isOuter);
+    tile.RenderTransformOrigin=new Point(.5,.5);
+    tile.RenderTransform=new ScaleTransform();
+    tiles[i]=tile;
+    SetZIndex(tile,i+1);
+    Children.Add(tile);
+    if(entries[i]==selectedGroup)HighlightTile(tile);
+   }
+  }
   void ArrangeTiles(double phase){
+   UpdateRange(phase);
    double center=(Math.Min(tiles.Length,slots)-1)*.5;
-   for(int i=0;i<tiles.Length;i++){
+   for(int i=first;i<last;i++){
     double n=i-phase-center;
     double fade=Clamp(1-(Math.Abs(n)-center)/.72,1);
     fade=fade*fade*(3-2*fade);
@@ -97,10 +146,14 @@ partial class Foldspace {
     marker.Data=Curve(radius+38,start,start+2*End*slots/tiles.Length);
    }
   }
-  public void SelectGroup(XElement selected){
-   foreach(var tile in tiles){
-    if((XElement)tile.Tag==selected)
+  void HighlightTile(Border tile){
      tile.Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=style=="phantom"?6:14,ShadowDepth=0,Color=style=="mist"?Color.FromRgb(134,224,247):Color.FromRgb(242,196,110),Opacity=style=="phantom"?.56:.95};
+  }
+  public void SelectGroup(XElement selected){
+   selectedGroup=selected;
+   for(int i=first;i<last;i++){
+    var tile=tiles[i];
+    if(entries[i]==selected)HighlightTile(tile);
     else tile.Effect=null;
    }
   }

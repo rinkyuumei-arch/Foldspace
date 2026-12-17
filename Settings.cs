@@ -100,7 +100,7 @@ partial class Foldspace {
   public Center(Foldspace owner,bool test,bool intro=false){
    live=owner;testing=test;
    app=new Foldspace(false,false,new XElement(owner.root));
-   foreach(var pair in owner.icons)app.icons[pair.Key]=pair.Value;
+   foreach(var key in owner.recentIcons)app.CacheIcon(key,owner.icons[key]);
    foreach(var pair in owner.artwork)app.artwork[pair.Key]=pair.Value;
 
    Closed+=(s,e)=>{preview.Child=null;app.Close();};Owner=owner;Title="Foldspace  /  设置中心";
@@ -116,7 +116,7 @@ partial class Foldspace {
    name.Children.Add(new Image{Source=Symbols.Art("cube"),Width=33,Height=33,HorizontalAlignment=HorizontalAlignment.Left});
    name.Children.Add(Label("Foldspace",21,"#F5E7D0"));
    Side(side,name,Dock.Top);
-   var ver=Label("v0.18.0-local",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
+   var ver=Label("v0.18.1-local",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
    nav.Margin=new Thickness(14,8,7,0);side.Children.Add(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
    for(int i=0;i<tabs.Length;i++){
     int ix=i;
