@@ -30,7 +30,7 @@ partial class Foldspace : Window {
  StackPanel rail=new StackPanel(),panel=new StackPanel();
  Border bar,fly,handle;
  Rect area;
- DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(40)};
+ DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(ActiveMs)};
  bool hold,pin,blocked;
  int away;
  XElement pending;
@@ -424,11 +424,23 @@ partial class Foldspace : Window {
  away=0;bar.Visibility=Visibility.Visible;handle.Opacity=.5;
  }
  void Collapse(){ResetFold();wheelPause=0;pending=null;HidePanel();bar.Visibility=Visibility.Collapsed;handle.Opacity=1;edgeWait.Reset();Cadence(false);}
+ const int ActiveMs=40,IdleMs=500;
+ // MouseEnter and drag events wake the controls between the idle safety checks.
  void Cadence(bool interactive){
-  var interval=TimeSpan.FromMilliseconds(interactive?40:160);
+  var interval=TimeSpan.FromMilliseconds(interactive?ActiveMs:IdleMs);
   if(timer.Interval==interval)return;
   timer.Interval=interval;
   screenTicks=0;
+ }
+ void OutsideBar(){
+  if(away<13)away++;
+  if(away<13)return;
+  if(!pin){if(Orbit)FoldAway();else Collapse();return;}
+  if(active!=null)HidePanel();
+  Cadence(false);
+ }
+ void WakeBar(){
+  if(!inSettings&&!quiet&&bar.IsVisible){away=0;Cadence(true);}
  }
  bool dockLeft,positioning;
  double fraction=.5;
@@ -507,7 +519,7 @@ partial class Foldspace : Window {
   if(inSettings)return;
   if(Orbit&&!positioning&&mirror!=dockLeft)Build();
   if(!hold&&!positioning&&moving==null&&--screenTicks<=0){
-   screenTicks=bar.IsVisible?4:1;
+   screenTicks=timer.Interval.TotalMilliseconds==ActiveMs?4:1;
    if(EnabledOption("follow")&&follower.Away(hwnd)){SetQuiet(true);return;}
    SetQuiet(EnabledOption("quiet")&&FullScreen.Active(hwnd));
   }
@@ -516,14 +528,15 @@ partial class Foldspace : Window {
  POINT p;if(!GetCursorPos(out p))return;
  var pos=PointFromScreen(new Point(p.x,p.y));
  double x=dockLeft?pos.X:Width-pos.X;bool edge=x>=0&&x<=10&&Math.Abs(pos.Y-handle.Margin.Top-46)<53;
- if(!edge){blocked=false;edgeWait.Reset();if(!bar.IsVisible)Cadence(false);}
+ if(!edge){blocked=false;edgeWait.Reset();}
  if(edge&&!blocked){
   Cadence(true);
   if(!edgeWait.IsRunning)edgeWait.Start();
   if(bar.IsVisible||edgeWait.ElapsedMilliseconds>=EdgeDelay)Reveal();
   return;
  }
- if(bar.Visibility!=Visibility.Visible||folding)return;
+ if(bar.Visibility!=Visibility.Visible){Cadence(false);return;}
+ if(folding)return;
  if(wheelPause>0){
    pending=null;
    if(!sidebar.Running&&--wheelPause==0&&sidebar.IsMouseOver){
@@ -535,20 +548,20 @@ partial class Foldspace : Window {
  if(Orbit){
   var p2=Mouse.GetPosition(sky);
   double dx=dockLeft?p2.X:350-p2.X,dy=p2.Y-300;
-  if(dx>=-14&&dx*dx+dy*dy<=Math.Pow(active==null?229:336,2)){away=0;return;}
-  if(++away>12){if(pin)HidePanel();else FoldAway();}return;
+  if(dx>=-14&&dx*dx+dy*dy<=Math.Pow(active==null?229:336,2)){WakeBar();return;}
+  OutsideBar();return;
  }
  bool inside=x>=0&&x<=bar.ActualWidth+20&&pos.Y>=bar.Margin.Top-12&&pos.Y<=bar.Margin.Top+bar.ActualHeight+12;
  bool bridge=active!=null&&x<=bar.ActualWidth+fly.ActualWidth+25&&x>=bar.ActualWidth+12&&pos.Y>=Math.Min(bar.Margin.Top,fly.Margin.Top)-10&&pos.Y<=Math.Max(bar.Margin.Top+bar.ActualHeight,fly.Margin.Top+fly.ActualHeight)+10;
- if(inside||bridge){away=0;return;}
- if(++away>12){if(pin)HidePanel();else Collapse();}
+ if(inside||bridge){WakeBar();return;}
+ OutsideBar();
  }
  public Foldspace(bool test,bool login,XElement draft=null){
  previewOnly=draft!=null;
  root=draft??FirstRun.Read(file);
  if(test)root.SetAttributeValue("layout","rail");
  area=SystemParameters.WorkArea;Width=380;Height=area.Height;Left=area.Right-Width;Top=area.Top;
- Title="Foldspace 0.17.0-local";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
+ Title="Foldspace 0.18.0-local";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
  ShowInTaskbar=false;Topmost=true;ShowActivated=false;ResizeMode=ResizeMode.NoResize;
  FontFamily=new FontFamily("Microsoft YaHei UI");UseLayoutRounding=false;SnapsToDevicePixels=true;
  var grid=new Grid();Content=grid;
@@ -563,6 +576,8 @@ partial class Foldspace : Window {
  foreach(var b in new[]{bar,fly}){b.HorizontalAlignment=HorizontalAlignment.Right;b.VerticalAlignment=VerticalAlignment.Center;grid.Children.Add(b);}
  foreach(var part in new[]{bar,fly,handle})part.SizeChanged+=(s,e)=>ArrangeDock();RestoreDock();
  if(previewOnly)return;
+ bar.MouseEnter+=(s,e)=>WakeBar();
+ bar.PreviewDragEnter+=(s,e)=>WakeBar();
  bar.PreviewMouseWheel+=(s,e)=>{if(!Orbit)Wheel(sidebar,e);};fly.PreviewMouseWheel+=(s,e)=>Wheel(itemsView,e);DropOn(bar,root);Build();if(login)Collapse();else Reveal();away=-65;
  KeyDown+=(s,e)=>{if(e.Key==Key.Escape){pin=false;Collapse();}};
  timer.Tick+=(s,e)=>Tick();
@@ -734,13 +749,23 @@ foreach(var g in groups){
  if(groups.Count>0)Expand(groups[0]);
  Collapse();
  if(itemsView!=null||panel.Children.Count!=0||fly.Child!=null)throw new Exception("folded panel retained");
- if(timer.Interval.TotalMilliseconds!=160)throw new Exception("idle cadence");
+ if(timer.Interval.TotalMilliseconds!=500)throw new Exception("idle cadence");
  Reveal();
+ pin=true;away=12;
+ if(groups.Count>0)Expand(groups[0]);
+ OutsideBar();
+ if(timer.Interval.TotalMilliseconds!=500||!bar.IsVisible||active!=null)throw new Exception("pinned rest");
+ bar.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice,Environment.TickCount){RoutedEvent=Mouse.MouseEnterEvent});
+ pin=false;
+ if(away!=0)throw new Exception("pinned wake");
  if(timer.Interval.TotalMilliseconds!=40)throw new Exception("active cadence");
  if(bar.Visibility!=Visibility.Visible||fly.Visibility!=Visibility.Collapsed)throw new Exception("visibility failed");
  root.SetAttributeValue("layout","orbit");
  var beforeCenter=new XElement(root);
- Settings(true);if(!XNode.DeepEquals(beforeCenter,root))throw new Exception("settings cancel");
+ timer.Start();Settings(true);
+ if(!timer.IsEnabled)throw new Exception("timer not resumed");
+ timer.Stop();
+ if(!XNode.DeepEquals(beforeCenter,root))throw new Exception("settings cancel");
  root.SetAttributeValue("layout","rail");Build();Reveal();UpdateLayout();
  LoginShortcut.Test();FullScreen.Test();
  FullScreen.Active(new WindowInteropHelper(this).Handle);

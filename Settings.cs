@@ -19,6 +19,8 @@ partial class Foldspace {
  void Settings(bool test=false,bool intro=false){
   if(inSettings)return;
   inSettings=true;pending=null;edgeWait.Reset();
+  bool resume=timer.IsEnabled;
+  timer.Stop();
   var original=root;
   bool saved=false;
   try{saved=new Center(this,test,intro).ShowDialog()==true;}
@@ -27,6 +29,7 @@ partial class Foldspace {
    inSettings=false;hold=false;away=0;
    if(root!=original){RestoreDock();Build();}
    Reveal();
+   if(resume)timer.Start();
   }
  }
  sealed partial class Center : Window {
@@ -113,7 +116,7 @@ partial class Foldspace {
    name.Children.Add(new Image{Source=Symbols.Art("cube"),Width=33,Height=33,HorizontalAlignment=HorizontalAlignment.Left});
    name.Children.Add(Label("Foldspace",21,"#F5E7D0"));
    Side(side,name,Dock.Top);
-   var ver=Label("v0.17.0-local",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
+   var ver=Label("v0.18.0-local",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
    nav.Margin=new Thickness(14,8,7,0);side.Children.Add(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
    for(int i=0;i<tabs.Length;i++){
     int ix=i;
@@ -252,6 +255,7 @@ partial class Foldspace {
    }
   }
   void RunChecks(){
+   if(live.timer.IsEnabled)throw new Exception("sidebar polling during settings");
    if(!XNode.DeepEquals(Draft(),live.root)||StyleChanged)throw new Exception("preview isolation");
    var entries=app.root.Elements().Select(e=>e.ToString()).ToArray();
    UpdateLayout();
