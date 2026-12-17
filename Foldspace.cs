@@ -24,7 +24,8 @@ partial class Foldspace : Window {
  [StructLayout(LayoutKind.Sequential)] struct POINT { public int x,y; }
  internal static string LayoutPath {get;private set;}
  static string file {get{return LayoutPath;}}
- XElement root=FirstRun.Read(file),active;
+ XElement root,active;
+ readonly bool previewOnly;
  Dictionary<string,ImageSource> icons=new Dictionary<string,ImageSource>();
  StackPanel rail=new StackPanel(),panel=new StackPanel();
  Border bar,fly,handle;
@@ -34,7 +35,14 @@ partial class Foldspace : Window {
  int away;
  XElement pending;
  int delay;
- static Brush Ink(string s){return (Brush)new BrushConverter().ConvertFromString(s);}
+ // The fixed theme palette is shared by all controls on the UI thread.
+ static readonly Dictionary<string,Brush> palette=new Dictionary<string,Brush>();
+ static Brush Ink(string s){
+  Brush brush;
+  if(palette.TryGetValue(s,out brush))return brush;
+  brush=new SolidColorBrush((Color)ColorConverter.ConvertFromString(s));
+  brush.Freeze();return palette[s]=brush;
+ }
  static string NameOf(XElement e){return (string)e.Attribute("name");}
  static string Target(XElement e){return (string)e.Attribute("target");}
  static TextBlock Text(string s,double size,string color){
@@ -235,14 +243,17 @@ partial class Foldspace : Window {
  };
  }
  void DropOn(Border b,XElement dest,XElement anchor=null,bool side=false){
+ // The persistent bar must not retain the layout replaced by a settings save.
+ if(b==bar)dest=null;
  bool isGroup=anchor==null&&side;
  b.AllowDrop=true;
  b.DragOver+=(s,e)=>{
+ var parent=dest??root;
  e.Handled=true;away=0;pending=null;
  bool local=moving!=null;
  if(!local&&!e.Data.GetDataPresent(DataFormats.FileDrop)){e.Effects=DragDropEffects.None;return;}
  Hover(isGroup?dest:null);
- bool duplicate=local&&dest.Elements("item").Any(x=>x!=moving&&String.Equals(Target(x),Target(moving),StringComparison.OrdinalIgnoreCase));
+ bool duplicate=local&&parent.Elements("item").Any(x=>x!=moving&&String.Equals(Target(x),Target(moving),StringComparison.OrdinalIgnoreCase));
  e.Effects=duplicate||moving!=null&&moving==anchor?DragDropEffects.None:local?DragDropEffects.Move:DragDropEffects.Link;
  if(anchor==null){
  if(isGroup)Highlight(b,new Thickness(1));
@@ -255,20 +266,21 @@ partial class Foldspace : Window {
  };
  b.DragLeave+=(s,e)=>{if(mark==b)Highlight(null,new Thickness());if(isGroup&&hover==dest)Hover(null);};
  b.Drop+=(s,e)=>{
+ var parent=dest??root;
  e.Handled=true;Hover(null);Highlight(null,new Thickness());pending=null;
  Point p=e.GetPosition(b);
  bool after=side?p.Y>=b.ActualHeight/2:p.X>=b.ActualWidth/2;
  bool local=moving!=null,changed=false;
- if(local)changed=Place(moving,dest,anchor,after);
+ if(local)changed=Place(moving,parent,anchor,after);
  else{
  var insertion=anchor;var paths=e.Data.GetData(DataFormats.FileDrop) as string[];
  if(paths!=null)foreach(var path in paths){
  var label=Directory.Exists(path)?new DirectoryInfo(path).Name:Path.GetFileNameWithoutExtension(path);
  var entry=new XElement("item",new XAttribute("target",path),new XAttribute("name",String.IsNullOrEmpty(label)?path:label));
- if(Place(entry,dest,insertion,after)){changed=true;if(insertion!=null&&after)insertion=entry;}
+ if(Place(entry,parent,insertion,after)){changed=true;if(insertion!=null&&after)insertion=entry;}
  }}
  e.Effects=changed?(local?DragDropEffects.Move:DragDropEffects.Link):DragDropEffects.None;
- if(changed){Save();if(dest!=root&&dest.Parent==root)Expand(dest);}
+ if(changed){Save();if(parent!=root&&parent.Parent==root)Expand(parent);}
  };
  }
  void Launch(XElement e){
@@ -286,9 +298,11 @@ partial class Foldspace : Window {
  Border Tile(XElement e,bool side){
  bool group=e.Name=="group";
  var stack=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
- var b=new Border{Tag=e,Width=side?62:76,Height=64,CornerRadius=new CornerRadius(11),Child=stack,Background=Brushes.Transparent,Cursor=Cursors.Hand,ToolTip=NameOf(e),ContextMenu=new ContextMenu()};
- // WPF needs a menu on the first right-click. Populate its commands only on demand.
- b.ContextMenuOpening+=(s,args)=>{Menu(e,b.ContextMenu);};
+ var b=new Border{Tag=e,Width=side?62:76,Height=64,CornerRadius=new CornerRadius(11),Child=stack,Background=Brushes.Transparent};
+ if(!previewOnly){
+  b.Cursor=Cursors.Hand;b.ToolTip=NameOf(e);b.ContextMenu=new ContextMenu();
+  b.ContextMenuOpening+=(s,args)=>{Menu(e,b.ContextMenu);};
+ }
  var icon=EntryArt(e);
  if(group)stack.Children.Add(new Image{Source=icon,Width=30,Height=30});
  else if(icon!=null)stack.Children.Add(AppIcon(icon));
@@ -311,17 +325,25 @@ partial class Foldspace : Window {
  case "eDrawings 2020 x64 Edition":caption="eDrawings";break;
  }
  var label=Text(caption,11.5,Caption);label.Margin=new Thickness(2,3,2,0);stack.Children.Add(label);
- if(Glass)Glaze.Lens(b);
+ if(Glass&&!previewOnly)Glaze.Lens(b);
  else if(Ghost){
   b.CornerRadius=new CornerRadius(19);b.Padding=new Thickness(0);
   b.Child=null;
   b.Child=new Border{Child=stack,Margin=new Thickness(3,2,3,2),CornerRadius=new CornerRadius(18),Background=Rest,BorderBrush=Ink("#33E3EDFF"),BorderThickness=new Thickness(1)};
  }else if(StyleKey=="obsidian")b.CornerRadius=new CornerRadius(6);
+ if(previewOnly)return b;
  b.MouseEnter+=(s,a)=>{if(!Glass){if(Ghost)((Border)b.Child).Background=Over;else b.Background=Over;}if(moving!=null)return;if(side){pending=e;delay=active==null?3:7;}else pending=null;};
  b.MouseLeave+=(s,a)=>{if(!Glass){if(Ghost)((Border)b.Child).Background=Rest;else b.Background=Brushes.Transparent;}if(pending==e)pending=null;};
  if(group)b.MouseLeftButtonUp+=(s,a)=>{pending=null;Expand(e);};
  if(group)DropOn(b,e,null,true);else{DragSource(b,e);DropOn(b,e.Parent,e,side||Orbit);}return b;
- } void HidePanel(){OrbitClose();active=null;fly.Visibility=Visibility.Collapsed;}
+ }
+ void HidePanel(){
+  OrbitClose();active=null;fly.Visibility=Visibility.Collapsed;
+  if(itemsView!=null){
+   if(fly.Child is Border)((Border)fly.Child).Child=null;
+   fly.Child=null;panel.Children.Clear();itemsView=null;
+  }
+ }
  Grid GroupScroll(Glide view){
   var box=new Grid();
   box.Children.Add(view);
@@ -373,9 +395,15 @@ partial class Foldspace : Window {
  bool Glass {get{return (string)root.Attribute("theme")=="glaze";}}
  void Build(){
  ResetFold();
+ if(!previewOnly){
+  var targets=new HashSet<string>(root.Descendants("item").Select(Target),StringComparer.OrdinalIgnoreCase);
+  foreach(var key in icons.Keys.Where(k=>!targets.Contains(k)).ToArray())icons.Remove(key);
+  var art=new HashSet<string>(root.Descendants().Attributes("art").Select(a=>a.Value));
+  foreach(var key in artwork.Keys.Where(k=>!art.Contains(k)).ToArray())artwork.Remove(key);
+ }
  Skin(bar);Skin(fly);Skin(handle,true);
  pending=null;HidePanel();rail.Children.Clear();wheelPause=0;
- if(Orbit){OrbitBuild();return;}
+ if(Orbit){sidebar=null;OrbitBuild();return;}
  bar.Child=rail;bar.Padding=new Thickness(6);sky=null;innerArc=null;hub=null;orbitTitle=null;
  var top=new Border{Height=32,Background=Brushes.Transparent,Child=new Image{Width=22,Height=22,Source=Symbol(pin?"pin":"cube")}};if(Ghost){top.Background=Rest;top.CornerRadius=new CornerRadius(14);}MakeGrip(top,true);rail.Children.Add(top);
  double offset=sidebar==null?0:sidebar.VerticalOffset;
@@ -515,7 +543,9 @@ partial class Foldspace : Window {
  if(inside||bridge){away=0;return;}
  if(++away>12){if(pin)HidePanel();else Collapse();}
  }
- public Foldspace(bool test,bool login){
+ public Foldspace(bool test,bool login,XElement draft=null){
+ previewOnly=draft!=null;
+ root=draft??FirstRun.Read(file);
  if(test)root.SetAttributeValue("layout","rail");
  area=SystemParameters.WorkArea;Width=380;Height=area.Height;Left=area.Right-Width;Top=area.Top;
  Title="Foldspace 0.15.3";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
@@ -532,6 +562,7 @@ partial class Foldspace : Window {
  bar=Box(rail,17);fly=Box(null,17);
  foreach(var b in new[]{bar,fly}){b.HorizontalAlignment=HorizontalAlignment.Right;b.VerticalAlignment=VerticalAlignment.Center;grid.Children.Add(b);}
  foreach(var part in new[]{bar,fly,handle})part.SizeChanged+=(s,e)=>ArrangeDock();RestoreDock();
+ if(previewOnly)return;
  bar.PreviewMouseWheel+=(s,e)=>{if(!Orbit)Wheel(sidebar,e);};fly.PreviewMouseWheel+=(s,e)=>Wheel(itemsView,e);DropOn(bar,root);Build();if(login)Collapse();else Reveal();away=-65;
  KeyDown+=(s,e)=>{if(e.Key==Key.Escape){pin=false;Collapse();}};
  timer.Tick+=(s,e)=>Tick();
@@ -700,7 +731,9 @@ foreach(var g in groups){
   root.SetAttributeValue("layout","rail");
  }
  root.SetAttributeValue("theme",prior);Build();Reveal();UpdateLayout();
+ if(groups.Count>0)Expand(groups[0]);
  Collapse();
+ if(itemsView!=null||panel.Children.Count!=0||fly.Child!=null)throw new Exception("folded panel retained");
  if(timer.Interval.TotalMilliseconds!=160)throw new Exception("idle cadence");
  Reveal();
  if(timer.Interval.TotalMilliseconds!=40)throw new Exception("active cadence");

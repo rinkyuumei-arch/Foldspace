@@ -28,7 +28,8 @@ partial class Foldspace {
   public ArcList(Foldspace app,XElement parent,bool outer){
    Width=350;Height=600;
    style=app.StyleKey;left=app.dockLeft;radius=outer?284:178;slots=outer?7:5;step=outer?.30:.465;
-   tiles=parent.Elements().Select(x=>app.Tile(x,!outer)).ToArray();
+   // The settings preview always shows phase zero. Keep the count for the track.
+   tiles=parent.Elements().Select((x,i)=>app.previewOnly&&i>=slots?new Border():app.Tile(x,!outer)).ToArray();
    double end=End;
    var skin=Box(null,0);app.Skin(skin);
    Band(radius,-end,end,86,skin.BorderBrush);

@@ -24,7 +24,9 @@ partial class Foldspace {
   try{saved=new Center(this,test).ShowDialog()==true;}
   finally{
    if(!saved)root=original;
-   inSettings=false;hold=false;away=0;RestoreDock();Build();Reveal();
+   inSettings=false;hold=false;away=0;
+   if(root!=original){RestoreDock();Build();}
+   Reveal();
   }
  }
  sealed partial class Center : Window {
@@ -60,9 +62,8 @@ partial class Foldspace {
   static TextBlock Label(string text,double size=13,string color="#DADDE4"){
    return new TextBlock{Text=text,FontSize=size,Foreground=Ink(color),TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
   }
-  static Button Btn(string text,Action click,bool chosen=false){
-   var b=new Button{Content=text,Height=36,Margin=new Thickness(0,0,7,7),Padding=new Thickness(12,0,12,0),
-    FontSize=13,Cursor=Cursors.Hand,HorizontalContentAlignment=HorizontalAlignment.Center};
+  static readonly ControlTemplate buttonTemplate=MakeButtonTemplate();
+  static ControlTemplate MakeButtonTemplate(){
    var shell=new FrameworkElementFactory(typeof(Border));
    shell.SetValue(Border.CornerRadiusProperty,new CornerRadius(8));
    shell.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Control.BackgroundProperty));
@@ -70,7 +71,11 @@ partial class Foldspace {
    var presenter=new FrameworkElementFactory(typeof(ContentPresenter));
    presenter.SetValue(VerticalAlignmentProperty,VerticalAlignment.Center);
    presenter.SetValue(HorizontalAlignmentProperty,HorizontalAlignment.Center);
-   shell.AppendChild(presenter);b.Template=new ControlTemplate(typeof(Button)){VisualTree=shell};
+   shell.AppendChild(presenter);return new ControlTemplate(typeof(Button)){VisualTree=shell};
+  }
+  static Button Btn(string text,Action click,bool chosen=false){
+   var b=new Button{Content=text,Height=36,Margin=new Thickness(0,0,7,7),Padding=new Thickness(12,0,12,0),
+    Template=buttonTemplate,FontSize=13,Cursor=Cursors.Hand,HorizontalContentAlignment=HorizontalAlignment.Center};
    Paint(b,chosen);b.MouseEnter+=(s,e)=>b.Opacity=.78;b.MouseLeave+=(s,e)=>b.Opacity=1;
    b.Click+=(s,e)=>click();return b;
   }
@@ -91,8 +96,9 @@ partial class Foldspace {
   }
   public Center(Foldspace owner,bool test){
    live=owner;testing=test;
-   app=new Foldspace(true,false);
-   app.root=new XElement(owner.root);
+   app=new Foldspace(false,false,new XElement(owner.root));
+   foreach(var pair in owner.icons)app.icons[pair.Key]=pair.Value;
+   foreach(var pair in owner.artwork)app.artwork[pair.Key]=pair.Value;
 
    Closed+=(s,e)=>{preview.Child=null;app.Close();};Owner=owner;Title="Foldspace  /  设置中心";
    Width=858;Height=Math.Min(660,SystemParameters.WorkArea.Height-24);MinWidth=660;MinHeight=440;
@@ -141,6 +147,7 @@ partial class Foldspace {
    healthButton.Visibility=manager.Visibility;
    title.Text=tabs[page];body.Children.Clear();
    for(int i=0;i<links.Length;i++)Paint(links[i],i==page);
+   preview.Child=null;
    preview.Visibility=page==0?Visibility.Visible:Visibility.Collapsed;
    if(page==0){
     Section("布局");
@@ -169,11 +176,9 @@ partial class Foldspace {
     var rect=app.bar.TransformToAncestor(target).TransformBounds(new Rect(app.bar.RenderSize));
     if(app.fly.Visibility==Visibility.Visible)rect.Union(app.fly.TransformToAncestor(target).TransformBounds(new Rect(app.fly.RenderSize)));
     rect.Inflate(9,9);
-    var image=new RenderTargetBitmap((int)Math.Ceiling(size.Width),(int)Math.Ceiling(size.Height),96,96,PixelFormats.Pbgra32);
-    image.Render(target);
     int top=Math.Max(0,(int)rect.Top);
-    var cropped=new CroppedBitmap(image,new Int32Rect(0,top,image.PixelWidth,Math.Min(image.PixelHeight-top,(int)Math.Ceiling(rect.Height))));
-    cropped.Freeze();
+    var bounds=new Rect(0,top,Math.Ceiling(size.Width),Math.Min(Math.Ceiling(size.Height)-top,Math.Ceiling(rect.Height)));
+    var picture=new VisualBrush(target){AutoLayoutContent=false,ViewboxUnits=BrushMappingMode.Absolute,Viewbox=bounds};
     var panel=new DockPanel{Margin=new Thickness(9)};
     var current=Btn("还原已保存的搭配",()=>{
      Set("layout",(string)live.root.Attribute("layout"));Set("theme",(string)live.root.Attribute("theme"));
@@ -184,7 +189,7 @@ partial class Foldspace {
     current.Margin=new Thickness(6,6,6,5);Side(panel,current,Dock.Bottom);
     var caption=Label((StyleChanged?"预览":"当前使用")+"  ·  "+(app.Orbit?"星轨":"竖式")+"  /  "+Titles[Array.IndexOf(Styles,app.StyleKey)].Split('·').Last().Trim(),12);
     caption.Margin=new Thickness(8,6,0,5);Side(panel,caption,Dock.Top);
-    panel.Children.Add(new Image{Source=cropped,Stretch=Stretch.Uniform});
+    panel.Children.Add(new Viewbox{Child=new Border{Width=bounds.Width,Height=bounds.Height,Background=picture}});
     preview.Child=panel;
    }else if(page==1){
     Section("登录 Windows 后自动启动");
