@@ -1,7 +1,7 @@
 <div align="center">
   <h1>Foldspace · 折叠空间</h1>
   <p>把常用应用留在手边，把桌面还给壁纸。</p>
-  <p><a href="https://github.com/rinkyuumei-arch/Foldspace/releases/tag/v0.14.0-beta.1">下载 Windows 体验版</a>　·　<a href="https://github.com/rinkyuumei-arch/Foldspace/issues">反馈问题</a>　·　<a href="LICENSE">MIT 许可</a></p>
+  <p><a href="https://github.com/rinkyuumei-arch/Foldspace/releases/tag/v0.15.3-beta.2">下载 Windows 体验版</a>　·　<a href="https://github.com/rinkyuumei-arch/Foldspace/issues">反馈问题</a>　·　<a href="LICENSE">MIT 许可</a></p>
 </div>
 
 ![星轨布局的黑曜、象牙、雾和幻影主题，使用演示分组渲染](assets/orbit.png)
@@ -10,16 +10,16 @@ Foldspace 是一款本地运行的 Windows 桌面侧栏。把常用应用直接�
 
 ## 第一次使用
 
-1. 在上方下载页的 **Assets** 中选择 `Foldspace-0.14.0-beta.1-windows.zip`，解压后运行 `Foldspace.exe`。无需安装、登录或运行脚本。
+1. 在上方下载页的 **Assets** 中选择 `Foldspace-0.15.3-beta.2-windows.zip`，解压后运行 `Foldspace.exe`。无需安装、登录或运行脚本。
 2. 靠近主屏右侧的金色把手。初始布局为经典竖式。程序会读取本机应用列表，只加入能明确匹配的入口。也可以手动拖入可信的快捷方式、文件或文件夹。
 3. 右键把手打开 **设置中心 → 外观与布局**。选择「星轨」后，内圈放常用入口和分组，外圈显示分组内容。将鼠标放到任一圆弧上滚动，两圈互不影响。
 4. 拖动把手调整位置，点击立方体固定。全屏隐藏、虚拟桌面跟随和触发延迟可在「常规与行为」中调整。
 
 ![设置中心的星轨与琉璃预览，使用示例入口](assets/settings.png)
 
-## 入口管理（v0.15.3 本地候选版）
+## 入口管理
 
-上方下载链接仍指向已发布的 v0.14.0-beta.1。以下功能包含在当前源码中。
+右键侧栏打开「设置中心 → 入口管理」，可以集中管理常用入口与各个分组。
 
 - 在 **设置中心 → 入口管理** 选择分组，点击「添加入口」。可以拖入一个文件或文件夹，也可以搜索开始菜单应用。
 - 拖动左侧方框可框选，拖动名称可移动整批入口。Ctrl 单击多选，Shift 连选，Ctrl+A 选择当前列表。搜索框有焦点时快捷键只编辑文字。

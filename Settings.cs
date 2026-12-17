@@ -113,7 +113,7 @@ partial class Foldspace {
    name.Children.Add(new Image{Source=Symbols.Art("cube"),Width=33,Height=33,HorizontalAlignment=HorizontalAlignment.Left});
    name.Children.Add(Label("Foldspace",21,"#F5E7D0"));
    Side(side,name,Dock.Top);
-   var ver=Label("v0.15.3    /    本地运行",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
+   var ver=Label("v0.15.3-beta.2",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
    nav.Margin=new Thickness(14,8,7,0);side.Children.Add(nav);
    for(int i=0;i<tabs.Length;i++){
     int ix=i;
