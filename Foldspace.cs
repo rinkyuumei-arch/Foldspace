@@ -548,7 +548,7 @@ partial class Foldspace : Window {
  root=draft??FirstRun.Read(file);
  if(test)root.SetAttributeValue("layout","rail");
  area=SystemParameters.WorkArea;Width=380;Height=area.Height;Left=area.Right-Width;Top=area.Top;
- Title="Foldspace 0.16.0-local";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
+ Title="Foldspace 0.17.0-local";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
  ShowInTaskbar=false;Topmost=true;ShowActivated=false;ResizeMode=ResizeMode.NoResize;
  FontFamily=new FontFamily("Microsoft YaHei UI");UseLayoutRounding=false;SnapsToDevicePixels=true;
  var grid=new Grid();Content=grid;
@@ -567,8 +567,8 @@ partial class Foldspace : Window {
  KeyDown+=(s,e)=>{if(e.Key==Key.Escape){pin=false;Collapse();}};
  timer.Tick+=(s,e)=>Tick();
  Loaded+=async (s,e)=>{
- if(!test){Application.Current.ShutdownMode=ShutdownMode.OnMainWindowClose;hwnd=new WindowInteropHelper(this).Handle;SetQuiet(EnabledOption("quiet")&&FullScreen.Active(hwnd));sorting=new AutoSort(this,file);timer.Start();return;}
- await System.Threading.Tasks.Task.Delay(150); var groups=root.Elements("group").ToList();
+ if(!test){Application.Current.ShutdownMode=ShutdownMode.OnMainWindowClose;hwnd=new WindowInteropHelper(this).Handle;SetQuiet(EnabledOption("quiet")&&FullScreen.Active(hwnd));sorting=new AutoSort(this,file);if(welcome){Collapse();handle.Visibility=Visibility.Collapsed;await System.Threading.Tasks.Task.Yield();Settings(false,true);handle.Visibility=quiet?Visibility.Collapsed:Visibility.Visible;}timer.Start();return;}
+ if(checkOpening){Settings(false,true);Close();return;} await System.Threading.Tasks.Task.Delay(150); var groups=root.Elements("group").ToList();
  var sample=root;root=XElement.Parse("<layout><item name='GPT' target='mock'/><group name='AI'><item name='Demo' target='demo'/></group></layout>");var original=new XElement(root);
 var ai=root.Elements("group").First(g=>NameOf(g)=="AI");
 CheckQuickIcon(ai);
@@ -762,9 +762,9 @@ foreach(var g in groups){
  string program=AppDomain.CurrentDomain.BaseDirectory;
  LayoutPath=test?Path.Combine(program,"test.local","Foldspace","layout.xml"):
   FirstRun.Resolve(program,Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
- var recovery=FirstRun.Ensure(LayoutPath);
+ bool welcome=NeedsWelcome(LayoutPath,test,args.Contains("--login")); var recovery=FirstRun.Ensure(LayoutPath);
  if(recovery!=null&&!test)MessageBox.Show(recovery,"Foldspace");
- var app=new Application();if(test)app.DispatcherUnhandledException+=(sender,err)=>{File.WriteAllText("test.log",err.Exception.ToString());err.Handled=true;app.Shutdown(1);};app.Run(new Foldspace(test,args.Contains("--login")));}
+ var app=new Application();if(test)app.DispatcherUnhandledException+=(sender,err)=>{File.WriteAllText("test.log",err.Exception.ToString());err.Handled=true;app.Shutdown(1);};var main=new Foldspace(test,args.Contains("--login")); main.welcome=welcome;main.checkOpening=test&&args.Contains("--opening");app.Run(main);}
  catch(Exception e){if(test){Environment.ExitCode=1;File.WriteAllText("test.log",e.ToString());}else MessageBox.Show(e.Message,"Foldspace");}
  }}
 }

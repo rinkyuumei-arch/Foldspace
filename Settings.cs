@@ -16,12 +16,12 @@ partial class Foldspace {
  int EdgeDelay {
   get{int n;return Int32.TryParse((string)root.Attribute("edgeDelay"),out n)?Math.Max(0,Math.Min(1000,n)):0;}
  }
- void Settings(bool test=false){
+ void Settings(bool test=false,bool intro=false){
   if(inSettings)return;
   inSettings=true;pending=null;edgeWait.Reset();
   var original=root;
   bool saved=false;
-  try{saved=new Center(this,test).ShowDialog()==true;}
+  try{saved=new Center(this,test,intro).ShowDialog()==true;}
   finally{
    if(!saved)root=original;
    inSettings=false;hold=false;away=0;
@@ -94,7 +94,7 @@ partial class Foldspace {
    row.Children.Add(Btn(a,()=>{set(false);RenderPage();},!second));
    row.Children.Add(Btn(b,()=>{set(true);RenderPage();},second));
   }
-  public Center(Foldspace owner,bool test){
+  public Center(Foldspace owner,bool test,bool intro=false){
    live=owner;testing=test;
    app=new Foldspace(false,false,new XElement(owner.root));
    foreach(var pair in owner.icons)app.icons[pair.Key]=pair.Value;
@@ -113,7 +113,7 @@ partial class Foldspace {
    name.Children.Add(new Image{Source=Symbols.Art("cube"),Width=33,Height=33,HorizontalAlignment=HorizontalAlignment.Left});
    name.Children.Add(Label("Foldspace",21,"#F5E7D0"));
    Side(side,name,Dock.Top);
-   var ver=Label("v0.16.0-local",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
+   var ver=Label("v0.17.0-local",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
    nav.Margin=new Thickness(14,8,7,0);side.Children.Add(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
    for(int i=0;i<tabs.Length;i++){
     int ix=i;
@@ -135,7 +135,7 @@ partial class Foldspace {
    var pages=new Grid();main.Children.Add(pages);
    pages.Children.Add(new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
    pages.Children.Add(manager);InitEntries();
-   Loaded+=(s,e)=>{RenderPage();if(testing)RunChecks();};
+   Loaded+=(s,e)=>{if(intro)Opening(true);else RenderPage();if(testing)RunChecks();};
   }
   void Set(string name,object value){app.root.SetAttributeValue(name,value);}
   void Defaults(){
@@ -225,7 +225,7 @@ partial class Foldspace {
     TransferPage();
    }else{
     Section("Foldspace   /   折叠空间");Note("本地桌面侧栏，支持应用分组、快捷启动和文件整理。");
-    Section("当前配置");Note(app.root.Elements("group").Count()+" 个分组    ·    "+app.root.Descendants("item").Count()+" 个入口");
+    body.Children.Add(Btn("重温开场",()=>Opening(false)));Section("当前配置");Note(app.root.Elements("group").Count()+" 个分组    ·    "+app.root.Descendants("item").Count()+" 个入口");
     Section("使用提示");Note("右键把手打开设置中心。拖动把手调整位置，点击立方体固定侧栏。悬停分组展开内容，用滚轮浏览入口。");
     Section("恢复偏好默认值");Note("恢复经典竖式、右侧居中、立即展开，开启全屏隐藏和桌面跟随，关闭开机启动。保存后生效，保留分组、入口和整理规则。");
    }
