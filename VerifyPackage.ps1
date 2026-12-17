@@ -1,0 +1,29 @@
+﻿# Only use with a trusted local build. This test executes the packaged binary.
+param([Parameter(Mandatory=$true)][string]$Archive)
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$path=(Resolve-Path -LiteralPath $Archive).Path
+$zip=[IO.Compression.ZipFile]::OpenRead($path)
+try {
+    $expected='Foldspace.exe','LICENSE','使用说明.txt'
+    if($zip.Entries.Count -ne $expected.Count -or
+       (Compare-Object $expected @($zip.Entries.FullName) -CaseSensitive)){
+        throw 'Unexpected package contents'
+    }
+    $dir=Join-Path ([IO.Path]::GetTempPath()) ('Foldspace-review-'+[guid]::NewGuid().ToString('N'))
+    $null=New-Item -ItemType Directory -Path $dir
+    foreach($entry in $zip.Entries){
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,(Join-Path $dir $entry.FullName))
+    }
+}finally{$zip.Dispose()}
+Write-Output "Isolated test directory: $dir"
+$legacy=Join-Path $dir 'layout.xml'
+Set-Content -LiteralPath $legacy -Value '<invalid/>' -Encoding UTF8
+$before=(Get-FileHash -LiteralPath $legacy).Hash
+$p=Start-Process -FilePath (Join-Path $dir 'Foldspace.exe') -WorkingDirectory $dir -ArgumentList '--test' -WindowStyle Hidden -PassThru
+if(!$p.WaitForExit(90000)){throw 'Package test timed out'}
+if($p.ExitCode -ne 0){throw "Package test failed ($($p.ExitCode)). Check $dir\test.log"}
+if(!(Test-Path -LiteralPath "$dir\test.local\Foldspace\layout.xml") -or
+   (Get-FileHash -LiteralPath $legacy).Hash -ne $before){throw 'Test layout isolation failed'}
+if(!(Select-String -LiteralPath "$dir\test.log" -SimpleMatch 'Glide OK' -Quiet)){throw 'UI test did not complete'}
+Write-Output 'PASS package contents, standalone UI test and legacy layout isolation'

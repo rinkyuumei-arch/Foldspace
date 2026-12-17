@@ -724,13 +724,14 @@ foreach(var g in groups){
  [STAThread] static void Main(string[] args){
  if(args.Contains("--icons")){Symbols.Export();return;} bool test=args.Contains("--test");bool first;
  using(var mutex=new System.Threading.Mutex(true,"Local\\KyuumeiFoldspace"+(test?"Test":""),out first)){
- if(!first)return;
+ if(!first){if(test)Environment.ExitCode=2;return;}
  try{
  string program=AppDomain.CurrentDomain.BaseDirectory;
- LayoutPath=FirstRun.Resolve(program,test?Path.Combine(program,"test.local"):Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+ LayoutPath=test?Path.Combine(program,"test.local","Foldspace","layout.xml"):
+  FirstRun.Resolve(program,Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
  var recovery=FirstRun.Ensure(LayoutPath);
  if(recovery!=null&&!test)MessageBox.Show(recovery,"Foldspace");
  var app=new Application();if(test)app.DispatcherUnhandledException+=(sender,err)=>{File.WriteAllText("test.log",err.Exception.ToString());err.Handled=true;app.Shutdown(1);};app.Run(new Foldspace(test,args.Contains("--login")));}
- catch(Exception e){if(test)File.WriteAllText("test.log",e.ToString());else MessageBox.Show(e.Message,"Foldspace");}
+ catch(Exception e){if(test){Environment.ExitCode=1;File.WriteAllText("test.log",e.ToString());}else MessageBox.Show(e.Message,"Foldspace");}
  }}
 }

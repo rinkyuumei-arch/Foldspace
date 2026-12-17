@@ -156,7 +156,11 @@ partial class Foldspace {
    var temp=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
    Directory.CreateDirectory(temp);
    var png=Path.Combine(temp,"sample.png");
-   var key=app.ImportArt("Foldspace.ico");
+   // Exercise ICO decoding from a standalone release, without the source tree.
+   var ico=Path.Combine(temp,"sample.ico");
+   using(var icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location))
+   using(var stream=File.Create(ico))icon.Save(stream);
+   var key=app.ImportArt(ico);File.Delete(ico);
    var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(app.artwork[key]));
    using(var stream=File.Create(png))encoder.Save(stream);
    var custom=app.ImportArt(png);File.Delete(png);
