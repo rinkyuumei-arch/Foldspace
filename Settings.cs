@@ -117,7 +117,7 @@ partial class Foldspace {
    name.Children.Add(new Image{Source=Symbols.Art("cube"),Width=33,Height=33,HorizontalAlignment=HorizontalAlignment.Left});
    name.Children.Add(Label("Foldspace",21,"#F5E7D0"));
    Side(side,name,Dock.Top);
-   var ver=Label("v0.18.2-local",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
+   var ver=Label("v0.18.3-local",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
    nav.Margin=new Thickness(14,8,7,0);side.Children.Add(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
    for(int i=0;i<tabs.Length;i++){
     int ix=i;
@@ -143,7 +143,7 @@ partial class Foldspace {
   }
   void Set(string name,object value){app.root.SetAttributeValue(name,value);}
   void Defaults(){
-   foreach(string k in new[]{"theme","layout","side","heightRatio","follow","quiet","edgeDelay"})Set(k,null);
+   foreach(string k in new[]{"theme","layout","side","heightRatio","follow","quiet","edgeDelay","searchKey"})Set(k,null);
    login=false;page=0;RenderPage();
   }
   void RenderPage(){
@@ -209,6 +209,7 @@ partial class Foldspace {
     slider.ValueChanged+=(s,e)=>{Set("edgeDelay",(int)slider.Value);show();};
     show();body.Children.Add(slider);
     Note("沿边缘滑过时重新计时。调到 0 可立即展开。");
+    SearchControls();
    }else if(page==2){
     RefreshEntries();
    }else if(page==3){
@@ -237,7 +238,11 @@ partial class Foldspace {
   }
   void Commit(){
    bool changed=false;
+   var previous=live.boundKey;
    try{
+    string chord=Chord(app.root);
+    if(chord!=Chord(live.root)&&!live.BindSearch(chord))
+     throw new InvalidOperationException(Describe(chord)+" 已被占用或不可用，请换一个组合键。");
     if(loginError==null&&login!=initialLogin){LoginShortcut.Set(LoginShortcut.Location,login);changed=true;}
     var draft=Draft();
     if(incoming!=null){
@@ -252,6 +257,7 @@ partial class Foldspace {
     DialogResult=true;
    }catch(Exception ex){
     string error=ex.Message;
+    if(!live.BindSearch(previous))error+="\n原快捷键未能恢复，可使用右键搜索。";
     if(changed)try{LoginShortcut.Set(LoginShortcut.Location,initialLogin);}catch(Exception rollback){error+="\n自启动未能还原："+rollback.Message;}
     MessageBox.Show(this,error,"保存失败");
    }

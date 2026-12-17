@@ -167,6 +167,12 @@ partial class Foldspace : Window {
  ContextMenu Menu(XElement item,ContextMenu existing=null){
  var m=existing??new ContextMenu();
  if(m.Items.Count!=0)return m;
+ if(item==null){
+  AddMenu(m,"寻星 · 搜索入口…",()=>Dispatcher.BeginInvoke(new Action(()=>FindEntry(true))));
+  var searchItem=(MenuItem)m.Items[0];
+  m.Opened+=(s,e)=>searchItem.InputGestureText=boundKey=="off"?"":Describe(boundKey);
+  m.Items.Add(new Separator());
+ }
  m.Opened+=(s,e)=>{hold=true;pending=null;};m.Closed+=(s,e)=>{hold=false;away=0;};
  if(item!=null){
  if(item.Name=="group"){
@@ -608,7 +614,9 @@ partial class Foldspace : Window {
  void SetQuiet(bool value){
   if(quiet==value)return;
   quiet=value;
+  if(hwnd!=IntPtr.Zero)BindSearch(value?"off":Chord(root));
   if(value){
+   if(finder!=null)finder.Close();
    Collapse();handle.Visibility=Visibility.Collapsed;
   }else{
    handle.Visibility=Visibility.Visible;blocked=true;
@@ -624,7 +632,7 @@ partial class Foldspace : Window {
    SetQuiet(EnabledOption("quiet")&&FullScreen.Active(hwnd));
   }
   if(quiet)return;
- if(hold||positioning)return;AdvanceHover();if(moving!=null){DragScroll();return;}dragTicks=0;if(hover!=null)return;
+ if(hold||positioning||finder!=null)return;AdvanceHover();if(moving!=null){DragScroll();return;}dragTicks=0;if(hover!=null)return;
  POINT p;if(!GetCursorPos(out p))return;
  var pos=PointFromScreen(new Point(p.x,p.y));
  double x=dockLeft?pos.X:Width-pos.X;bool edge=x>=0&&x<=10&&Math.Abs(pos.Y-handle.Margin.Top-46)<53;
@@ -663,7 +671,7 @@ partial class Foldspace : Window {
  root=draft??FirstRun.Read(file);
  if(test)root.SetAttributeValue("layout","rail");
  area=SystemParameters.WorkArea;Width=380;Height=area.Height;Left=area.Right-Width;Top=area.Top;
- Title="Foldspace 0.18.2-local";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
+ Title="Foldspace 0.18.3-local";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
  ShowInTaskbar=false;Topmost=true;ShowActivated=false;ResizeMode=ResizeMode.NoResize;
  FontFamily=new FontFamily("Microsoft YaHei UI");UseLayoutRounding=false;SnapsToDevicePixels=true;
  var grid=new Grid();Content=grid;
@@ -686,8 +694,9 @@ partial class Foldspace : Window {
  KeyDown+=(s,e)=>{if(e.Key==Key.Escape){pin=false;Collapse();}};
  timer.Tick+=(s,e)=>Tick();
  Loaded+=async (s,e)=>{
- if(!test){Application.Current.ShutdownMode=ShutdownMode.OnMainWindowClose;hwnd=new WindowInteropHelper(this).Handle;SetQuiet(EnabledOption("quiet")&&FullScreen.Active(hwnd));sorting=new AutoSort(this,file);if(welcome){Collapse();handle.Visibility=Visibility.Collapsed;await System.Threading.Tasks.Task.Yield();Settings(false,true);handle.Visibility=quiet?Visibility.Collapsed:Visibility.Visible;}timer.Start();return;}
+ if(!test){Application.Current.ShutdownMode=ShutdownMode.OnMainWindowClose;hwnd=new WindowInteropHelper(this).Handle;SetQuiet(EnabledOption("quiet")&&FullScreen.Active(hwnd));sorting=new AutoSort(this,file);InitSearch();if(welcome){Collapse();handle.Visibility=Visibility.Collapsed;await System.Threading.Tasks.Task.Yield();Settings(false,true);handle.Visibility=quiet?Visibility.Collapsed:Visibility.Visible;}timer.Start();return;}
  if(checkOpening){Settings(false,true);Close();return;} await System.Threading.Tasks.Task.Delay(150); var groups=root.Elements("group").ToList();
+ CheckFinder();
  var sample=root;root=XElement.Parse("<layout><item name='GPT' target='mock'/><group name='AI'><item name='Demo' target='demo'/></group></layout>");var original=new XElement(root);
 var ai=root.Elements("group").First(g=>NameOf(g)=="AI");
 CheckQuickIcon(ai);

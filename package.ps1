@@ -1,11 +1,11 @@
 ﻿# Build from an explicit source list. Never archive the working tree.
 $ErrorActionPreference='Stop'
-$version='0.18.2-local'
+$version='0.18.3-local'
 $source=$PSScriptRoot
 $stage=Join-Path ([IO.Path]::GetTempPath()) ("Foldspace-build-"+[guid]::NewGuid().ToString('N'))
 $bin=Join-Path $stage 'app'
 $null=New-Item -ItemType Directory -Path $bin
-foreach($name in 'build.ps1','Foldspace.ico','Foldspace.cs','Symbols.cs','DesktopPreview.cs','DesktopView.cs','Snapshots.cs','AutoSort.cs','WindowsIntegration.cs','Glaze.cs','Orbit.cs','Settings.cs','Entries.cs','Personalization.cs','Health.cs','Transfer.cs','FirstRun.cs','Welcome.cs'){
+foreach($name in 'build.ps1','Foldspace.ico','Foldspace.cs','Symbols.cs','DesktopPreview.cs','DesktopView.cs','Snapshots.cs','AutoSort.cs','WindowsIntegration.cs','Glaze.cs','Orbit.cs','Settings.cs','Entries.cs','Personalization.cs','Health.cs','Transfer.cs','FirstRun.cs','Welcome.cs','Search.cs'){
     Copy-Item -LiteralPath (Join-Path $source $name) -Destination $stage
 }
 $media=New-Item -ItemType Directory -Path (Join-Path $stage 'assets')
