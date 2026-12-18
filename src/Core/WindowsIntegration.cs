@@ -82,17 +82,35 @@ internal static class FullScreen {
     [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor,ref Info info);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd,System.Text.StringBuilder text,int max);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd,int attr,out Box rect,int size);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    static bool supportsDpiContext=true;
     static bool Covers(Box r,Box screen){
         return r.left<=screen.left&&r.top<=screen.top&&r.right>=screen.right&&r.bottom>=screen.bottom;
+    }
+    static bool CoversMonitor(IntPtr self,IntPtr hwnd){
+        // DWM frames are physical pixels. Request monitor bounds in the same units.
+        // Older Windows builds can use both User32 rectangles in the caller's units.
+        IntPtr previous=IntPtr.Zero;
+        if(supportsDpiContext){
+            try{previous=SetThreadDpiAwarenessContext(new IntPtr(-3));} // PER_MONITOR_AWARE
+            catch(EntryPointNotFoundException){supportsDpiContext=false;}
+        }
+        try{
+            var info=new Info{size=Marshal.SizeOf(typeof(Info))};
+            if(!GetMonitorInfo(MonitorFromWindow(self,1),ref info))return false;
+            Box rect;
+            if(previous==IntPtr.Zero||DwmGetWindowAttribute(hwnd,9,out rect,16)!=0){
+                if(!GetWindowRect(hwnd,out rect))return false;
+            }
+            return Covers(rect,info.bounds);
+        }finally{
+            if(previous!=IntPtr.Zero)SetThreadDpiAwarenessContext(previous);
+        }
     }
     public static bool Active(IntPtr self){
         IntPtr hwnd=GetForegroundWindow();
         if(hwnd==IntPtr.Zero||hwnd==self||hwnd==GetShellWindow())return false;
-        var info=new Info{size=Marshal.SizeOf(typeof(Info))};
-        if(!GetMonitorInfo(MonitorFromWindow(self,1),ref info))return false;
-        Box rect;
-        if(DwmGetWindowAttribute(hwnd,9,out rect,16)!=0&&!GetWindowRect(hwnd,out rect))return false;
-        if(!Covers(rect,info.bounds))return false;
+        if(!CoversMonitor(self,hwnd))return false;
         var name=new System.Text.StringBuilder(128);
         GetClassName(hwnd,name,name.Capacity);
         switch(name.ToString()){
@@ -101,6 +119,9 @@ internal static class FullScreen {
         }
     }
     public static void Test(){
+        var native=new Box{right=2560,bottom=1600};
+        if(Covers(new Box{right=2560,bottom=1528},native)||!Covers(native,native))
+            throw new Exception("maximized vs fullscreen at 150% scale");
         var screen=new Box{right=1920,bottom=1080};
         if(!Covers(screen,screen)||Covers(new Box{right=1920,bottom=1040},screen)||
            Covers(new Box{left=1920,right=3840,bottom=1080},screen))throw new Exception("fullscreen bounds");
