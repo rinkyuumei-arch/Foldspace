@@ -687,7 +687,7 @@ partial class Foldspace : Window {
  root=draft??FirstRun.Read(file);
  if(test)root.SetAttributeValue("layout","rail");
  area=SystemParameters.WorkArea;Width=380;Height=area.Height;Left=area.Right-Width;Top=area.Top;
- Title="Foldspace 0.19.0-local";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
+ Title="Foldspace 0.19.1-local";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
  ShowInTaskbar=false;Topmost=true;ShowActivated=false;ResizeMode=ResizeMode.NoResize;
  FontFamily=new FontFamily("Microsoft YaHei UI");UseLayoutRounding=false;SnapsToDevicePixels=true;
  var grid=new Grid();Content=grid;

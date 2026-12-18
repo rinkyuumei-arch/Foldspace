@@ -1,10 +1,13 @@
-﻿$ErrorActionPreference='Stop'
+﻿param([string]$Executable = (Join-Path $PSScriptRoot '..\dist\app\Foldspace.exe'))
+$ErrorActionPreference='Stop'
+$exe=(Resolve-Path -LiteralPath $Executable).Path
+$temp=Join-Path ([IO.Path]::GetTempPath()) ('Foldspace-test-'+[guid]::NewGuid().ToString('N'))
 Add-Type -AssemblyName System.Xml.Linq
-$type=[Reflection.Assembly]::LoadFrom((Join-Path $PSScriptRoot 'Foldspace.exe')).GetType('FirstRun')
+$type=[Reflection.Assembly]::LoadFrom($exe).GetType('FirstRun')
 $resolve=$type.GetMethod('Resolve')
 $ensure=$type.GetMethod('Ensure')
 $create=$type.GetMethod('Create',[Reflection.BindingFlags]'NonPublic,Static')
-$base=(New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot ([guid]::NewGuid().ToString('N')))).FullName
+$base=(New-Item -ItemType Directory -Path $temp).FullName
 $a=$resolve.Invoke($null,@($base,"$base\A"))
 $b=$resolve.Invoke($null,@($base,"$base\B"))
 $intro=$type.Assembly.GetType('Foldspace').GetMethod('NeedsWelcome',[Reflection.BindingFlags]'NonPublic,Static')

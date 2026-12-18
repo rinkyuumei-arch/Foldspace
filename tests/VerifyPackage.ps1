@@ -35,3 +35,9 @@ if($p.ExitCode -ne 0 -or !(Select-String -LiteralPath "$dir\opening.log" -Simple
 }
 if((Get-FileHash -LiteralPath $legacy).Hash -ne $before){throw 'Opening test touched legacy layout'}
 Write-Output 'PASS package contents, standalone UI, migration, welcome, replay and legacy layout isolation'
+
+# Each .NET Framework assembly is loaded in a fresh process so no stale build is reused.
+foreach($test in 'VerifyFirstRun.ps1','Verify.ps1','VerifyAuto.ps1','VerifySafety.ps1','VerifyEvents.ps1'){
+    & powershell.exe -NoProfile -File (Join-Path $PSScriptRoot $test) -Executable (Join-Path $dir 'Foldspace.exe')
+    if($LASTEXITCODE){throw "Failed: $test"}
+}

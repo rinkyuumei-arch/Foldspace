@@ -1,7 +1,10 @@
-﻿$ErrorActionPreference='Stop'
+﻿param([string]$Executable = (Join-Path $PSScriptRoot '..\dist\app\Foldspace.exe'))
+$ErrorActionPreference='Stop'
+$exe=(Resolve-Path -LiteralPath $Executable).Path
+$temp=Join-Path ([IO.Path]::GetTempPath()) ('Foldspace-test-'+[guid]::NewGuid().ToString('N'))
 Add-Type -AssemblyName PresentationFramework,System.Xml.Linq
-[void][Reflection.Assembly]::LoadFrom("$pwd\Foldspace.exe")
-$dir=(New-Item -ItemType Directory -Name ([guid]::NewGuid())).FullName
+[void][Reflection.Assembly]::LoadFrom($exe)
+$dir=(New-Item -ItemType Directory -Path $temp).FullName
 $layout="$dir\layout.xml"
 Set-Content $layout '<layout/>'
 Set-Content "$dir\old.pdf" 'old'

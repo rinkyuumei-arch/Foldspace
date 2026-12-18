@@ -1,7 +1,10 @@
-﻿$ErrorActionPreference='Stop'
+﻿param([string]$Executable = (Join-Path $PSScriptRoot '..\dist\app\Foldspace.exe'))
+$ErrorActionPreference='Stop'
+$exe=(Resolve-Path -LiteralPath $Executable).Path
+$temp=Join-Path ([IO.Path]::GetTempPath()) ('Foldspace-test-'+[guid]::NewGuid().ToString('N'))
 Add-Type -AssemblyName PresentationFramework,System.Xml.Linq
-$asm=[Reflection.Assembly]::LoadFrom((Join-Path $pwd.Path 'Foldspace.exe'))
-$base=(New-Item -ItemType Directory -Name ([guid]::NewGuid())).FullName
+$asm=[Reflection.Assembly]::LoadFrom($exe)
+$base=(New-Item -ItemType Directory -Path $temp).FullName
 function ExpectFailure($action,$label){
     try{& $action}catch{
         if($_.Exception.GetBaseException() -is [System.IO.IOException]){return}

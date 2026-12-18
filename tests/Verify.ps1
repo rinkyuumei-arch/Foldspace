@@ -1,7 +1,10 @@
-﻿$ErrorActionPreference='Stop'
+﻿param([string]$Executable = (Join-Path $PSScriptRoot '..\dist\app\Foldspace.exe'))
+$ErrorActionPreference='Stop'
+$exe=(Resolve-Path -LiteralPath $Executable).Path
+$temp=Join-Path ([IO.Path]::GetTempPath()) ('Foldspace-test-'+[guid]::NewGuid().ToString('N'))
 Add-Type -AssemblyName PresentationFramework,System.Xml.Linq
-[void][Reflection.Assembly]::LoadFrom("$pwd\Foldspace.exe")
-$base=New-Item -ItemType Directory -Name ([guid]::NewGuid())
+[void][Reflection.Assembly]::LoadFrom($exe)
+$base=New-Item -ItemType Directory -Path $temp
 $desk=(New-Item -ItemType Directory -Path "$base\desktop").FullName
 $db=[Snapshots]::new($desk,"$base\archive")
 $icons=[System.Xml.Linq.XElement]::Parse("<icons manual='true'><icon path='$desk\a.pdf' x='4' y='25'/><icon path='$desk\b.png' x='50' y='60'/></icons>")
