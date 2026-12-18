@@ -27,7 +27,7 @@ $archive = .\scripts\package.ps1
 
 只验证自己信任的构建。验证脚本会在临时目录执行包内程序，检查界面、开场和迁移，再分别启动 Windows PowerShell 跑五组测试。文件监测用例需要等待约 33 秒。生成的测试截图和日志可能包含本机应用名称，请在分享前检查。
 
-单独验证时可在新的 Windows PowerShell 进程运行 `powershell.exe -NoProfile -File .\tests\VerifySafety.ps1`。各项测试默认加载本地编译结果，也可以用 `-Executable` 指定可信副本。测试文件使用独立的临时目录。
+文件测试子进程使用 `RemoteSigned`，仅对该次调用生效。单独验证时可运行 `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tests\VerifySafety.ps1`。各项测试默认加载本地编译结果，也可以用 `-Executable` 指定可信副本。测试文件使用独立的临时目录。
 
 ## 提交前
 

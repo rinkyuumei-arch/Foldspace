@@ -524,6 +524,37 @@ partial class Foldspace : Window {
  bool dockLeft,positioning;
  double fraction=.5;
  static double Clamp(double n,double max){return Math.Max(0,Math.Min(n,max));}
+ void UpdateWorkArea(Rect next){
+  if(next.IsEmpty||next.Width<Width||next.Height<handle.Height||next==area)return;
+  bool resize=next.Height!=area.Height;
+  area=next;Top=area.Top;Height=area.Height;
+  // Rail scroll limits depend on the available height. Preserve the user's side and ratio.
+  if(resize&&!Orbit)Build();
+  ArrangeDock();
+ }
+ void CheckWorkArea(){
+  var actual=PrimaryWorkArea.Read(this);
+  if(actual.IsEmpty)throw new Exception("primary work area");
+  var layout=(string)root.Attribute("layout");
+  bool side=dockLeft;
+  double ratio=fraction;
+  foreach(var kind in new[]{"rail","orbit"}){
+   root.SetAttributeValue("layout",kind);Build();
+   foreach(bool left in new[]{false,true}){
+    dockLeft=left;fraction=.75;
+    UpdateWorkArea(new Rect(0,0,2048,1232));
+    var smaller=new Rect(0,0,2048/1.25,1476/1.25);
+    UpdateWorkArea(smaller);UpdateLayout();
+    if(Math.Abs(Left-(left?0:smaller.Right-Width))>1||Math.Abs(Height-smaller.Height)>1||
+       fraction!=.75||dockLeft!=left||handle.Margin.Top+handle.ActualHeight>Height+1)
+     throw new Exception("work area change "+kind);
+    UpdateWorkArea(new Rect(12,32,1400,800));UpdateLayout();
+    if(Math.Abs(Top-32)>1||Math.Abs(Left-(left?12:1412-Width))>1)throw new Exception("work area offset");
+   }
+  }
+  root.SetAttributeValue("layout",layout);dockLeft=side;fraction=ratio;
+  UpdateWorkArea(actual);Build();ArrangeDock();UpdateLayout();
+ }
  void ArrangeDock(){
   Left=dockLeft?area.Left:area.Right-Width;
   double y=Height*fraction;
@@ -644,6 +675,7 @@ partial class Foldspace : Window {
   if(Orbit&&!positioning&&mirror!=dockLeft)Build();
   if(!hold&&!positioning&&moving==null&&--screenTicks<=0){
    screenTicks=timer.Interval.TotalMilliseconds==ActiveMs?4:1;
+   UpdateWorkArea(PrimaryWorkArea.Read(this));
    if(EnabledOption("follow")&&follower.Away(hwnd)){SetQuiet(true);return;}
    SetQuiet(EnabledOption("quiet")&&FullScreen.Active(hwnd));
   }
@@ -710,8 +742,10 @@ partial class Foldspace : Window {
  KeyDown+=(s,e)=>{if(e.Key==Key.Escape){pin=false;Collapse();}};
  timer.Tick+=(s,e)=>Tick();
  Loaded+=async (s,e)=>{
+ if(login&&!test)UpdateWorkArea(PrimaryWorkArea.Read(this));
  if(!test){Application.Current.ShutdownMode=ShutdownMode.OnMainWindowClose;hwnd=new WindowInteropHelper(this).Handle;SetQuiet(EnabledOption("quiet")&&FullScreen.Active(hwnd));sorting=new AutoSort(this,file);InitSearch();if(welcome){Collapse();handle.Visibility=Visibility.Collapsed;await System.Threading.Tasks.Task.Yield();Settings(false,true);handle.Visibility=quiet?Visibility.Collapsed:Visibility.Visible;}timer.Start();return;}
  if(checkOpening){Settings(false,true);Close();return;} await System.Threading.Tasks.Task.Delay(150); var groups=root.Elements("group").ToList();
+ CheckWorkArea();
  CheckFinder();
  var sample=root;root=XElement.Parse("<layout><item name='GPT' target='mock'/><group name='AI'><item name='Demo' target='demo'/></group></layout>");var original=new XElement(root);
 var ai=root.Elements("group").First(g=>NameOf(g)=="AI");

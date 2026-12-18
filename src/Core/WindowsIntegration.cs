@@ -54,6 +54,22 @@ internal static class LoginShortcut {
     }
 }
 
+internal static class PrimaryWorkArea {
+    [StructLayout(LayoutKind.Sequential)]
+    struct Bounds {public int left,top,right,bottom;}
+    [DllImport("user32.dll",EntryPoint="SystemParametersInfoW")]
+    static extern bool SystemParametersInfo(uint action,uint param,out Bounds bounds,uint flags);
+    public static System.Windows.Rect Read(System.Windows.Media.Visual visual){
+        // SPI_GETWORKAREA tracks the primary desktop after login, scaling and taskbar changes.
+        Bounds b;
+        if(!SystemParametersInfo(0x0030,0,out b,0)||b.right<=b.left||b.bottom<=b.top)
+            return System.Windows.Rect.Empty;
+        var dpi=System.Windows.Media.VisualTreeHelper.GetDpi(visual);
+        return new System.Windows.Rect(b.left/dpi.DpiScaleX,b.top/dpi.DpiScaleY,
+            (b.right-b.left)/dpi.DpiScaleX,(b.bottom-b.top)/dpi.DpiScaleY);
+    }
+}
+
 internal static class FullScreen {
     [StructLayout(LayoutKind.Sequential)]
     struct Box {public int left,top,right,bottom;}

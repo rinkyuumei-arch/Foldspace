@@ -38,6 +38,6 @@ Write-Output 'PASS package contents, standalone UI, migration, welcome, replay a
 
 # Each .NET Framework assembly is loaded in a fresh process so no stale build is reused.
 foreach($test in 'VerifyFirstRun.ps1','Verify.ps1','VerifyAuto.ps1','VerifySafety.ps1','VerifyEvents.ps1'){
-    & powershell.exe -NoProfile -File (Join-Path $PSScriptRoot $test) -Executable (Join-Path $dir 'Foldspace.exe')
+    & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $PSScriptRoot $test) -Executable (Join-Path $dir 'Foldspace.exe')
     if($LASTEXITCODE){throw "Failed: $test"}
 }
