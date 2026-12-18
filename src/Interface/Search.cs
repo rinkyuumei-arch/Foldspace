@@ -43,7 +43,7 @@ partial class Foldspace {
  void InitSearch(){
   HwndSource.FromHwnd(hwnd).AddHook(SearchMessage);
   Closed+=(s,e)=>BindSearch("off");
-  if(!quiet)BindSearch(Chord(root));
+  if(!quiet&&!BindSearch(Chord(root)))Diagnostics.Record(Diagnostics.Event.搜索热键冲突);
  }
  IntPtr SearchMessage(IntPtr window,int msg,IntPtr id,IntPtr data,ref bool handled){
   if(msg==0x312&&id.ToInt32()==searchId&&boundKey!="off"){

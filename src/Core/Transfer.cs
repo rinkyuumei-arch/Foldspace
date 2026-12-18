@@ -234,7 +234,7 @@ partial class Foldspace {
    var tools=new WrapPanel();body.Children.Add(tools);
    Action<Action> perform=action=>{
     try{action();RenderPage();}
-    catch(Exception ex){MessageBox.Show(this,ex.Message,"备份与迁移");}
+    catch(Exception ex){Diagnostics.Record(Diagnostics.Event.备份或迁移失败);MessageBox.Show(this,ex.Message,"备份与迁移");}
    };
    tools.Children.Add(Btn("立即备份",()=>perform(()=>backupStatus="已备份到 "+BackupNow()),true));
    tools.Children.Add(Btn("导出配置…",()=>perform(()=>{

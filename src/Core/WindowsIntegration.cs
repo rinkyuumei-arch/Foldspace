@@ -87,6 +87,23 @@ internal static class FullScreen {
     static bool Covers(Box r,Box screen){
         return r.left<=screen.left&&r.top<=screen.top&&r.right>=screen.right&&r.bottom>=screen.bottom;
     }
+    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor,int type,out uint x,out uint y);
+    internal static string Display(IntPtr window,bool record=false){
+        IntPtr before=IntPtr.Zero;
+        try{
+            before=SetThreadDpiAwarenessContext(new IntPtr(-3));
+            if(before==IntPtr.Zero)return "暂不可用";
+            var monitor=MonitorFromWindow(window,1);
+            var info=new Info{size=Marshal.SizeOf(typeof(Info))};
+            if(!GetMonitorInfo(monitor,ref info))return "暂不可用";
+            uint x,y;
+            int scale=GetDpiForMonitor(monitor,0,out x,out y)==0?(int)Math.Round(x*100.0/96):0;
+            int width=info.bounds.right-info.bounds.left,height=info.bounds.bottom-info.bounds.top;
+            if(record)Diagnostics.Record(Diagnostics.Event.主屏参数,width,height,scale);
+            return width+" × "+height+(scale>0?"   /   "+scale+"%":"");
+        }catch(EntryPointNotFoundException){return "暂不可用";}
+        finally{if(before!=IntPtr.Zero)SetThreadDpiAwarenessContext(before);}
+    }
     static bool CoversMonitor(IntPtr self,IntPtr hwnd){
         // DWM frames are physical pixels. Request monitor bounds in the same units.
         // Older Windows builds can use both User32 rectangles in the caller's units.
@@ -169,13 +186,17 @@ internal sealed class DesktopFollower {
         if(id!=Guid.Empty)Clear();
         return id;
     }
+    internal bool Failed {get;private set;}
     public bool Away(IntPtr hwnd,bool testing=false){
         if(DateTime.UtcNow<next)return away;
         next=DateTime.UtcNow.AddMilliseconds(350);
         try{
             int current;
             Marshal.ThrowExceptionForHR(Connect().IsWindowOnCurrentVirtualDesktop(hwnd,out current));
-            if(current!=0){Clear();return away=false;}
+            if(current!=0){
+                if(Failed){Failed=false;Diagnostics.Record(Diagnostics.Event.桌面跟随恢复);}
+                Clear();return away=false;
+            }
             away=true;
             Guid id=Destination();
             if(id==Guid.Empty)return true;
@@ -184,6 +205,8 @@ internal sealed class DesktopFollower {
             return away=current==0;
         }catch(Exception){
             Clear();if(testing)throw;
+            if(!Failed)Diagnostics.Record(Diagnostics.Event.桌面跟随异常);
+            Failed=true;
             if(api!=null)Marshal.ReleaseComObject(api);
             api=null;next=DateTime.UtcNow.AddSeconds(4);
             return away=false;

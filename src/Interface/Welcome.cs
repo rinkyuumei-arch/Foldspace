@@ -47,7 +47,7 @@ partial class Foldspace {
     if(live.checkOpening){
      if(page!=0||preview.Child==null)throw new Exception("Missing layout preview");
      File.AppendAllText("opening.log","Layout ready\n");
-     page=5;RenderPage();Opening(false);
+     page=tabs.Length-1;RenderPage();Opening(false);
     }
    };
    finish=()=>{
@@ -57,7 +57,7 @@ partial class Foldspace {
     if(!first){
      Content=settings;links[page].Focus();
      if(live.checkOpening){
-      if(page!=5)throw new Exception("Replay did not return to About");
+      if(page!=tabs.Length-1)throw new Exception("Replay did not return to About");
       File.AppendAllText("opening.log","Replay skipped, About restored\n");Close();
      }
      return;

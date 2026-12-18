@@ -221,7 +221,7 @@ partial class Foldspace : Window {
  }
  void Save(){
  try{FirstRun.Save(file,root);}
- catch(Exception ex){MessageBox.Show("保存失败："+ex.Message);try{root=FirstRun.Read(file);}catch{MessageBox.Show("磁盘布局不可读，当前更改仅保留在内存中。");}}
+ catch(Exception ex){Diagnostics.Record(Diagnostics.Event.设置保存失败);MessageBox.Show("保存失败："+ex.Message);try{root=FirstRun.Read(file);}catch{MessageBox.Show("磁盘布局不可读，当前更改仅保留在内存中。");}}
  Build();Reveal();
  }
  XElement moving,hover;
@@ -527,6 +527,7 @@ partial class Foldspace : Window {
  void UpdateWorkArea(Rect next){
   if(next.IsEmpty||next.Width<Width||next.Height<handle.Height||next==area)return;
   bool resize=next.Height!=area.Height;
+  if(hwnd!=IntPtr.Zero)FullScreen.Display(hwnd,true);
   area=next;Top=area.Top;Height=area.Height;
   // Rail scroll limits depend on the available height. Preserve the user's side and ratio.
   if(resize&&!Orbit)Build();
@@ -658,7 +659,12 @@ partial class Foldspace : Window {
  IntPtr hwnd;
  int screenTicks;
  readonly DesktopFollower follower=new DesktopFollower();
- void SetQuiet(bool value){
+ bool fullscreenQuiet;
+ void SetQuiet(bool value,bool fullscreen=false){
+  if(fullscreenQuiet!=fullscreen){
+   fullscreenQuiet=fullscreen;
+   Diagnostics.Record(fullscreen?Diagnostics.Event.全屏静默:Diagnostics.Event.静默解除);
+  }
   if(quiet==value)return;
   quiet=value;
   if(hwnd!=IntPtr.Zero)BindSearch(value?"off":Chord(root));
@@ -677,7 +683,7 @@ partial class Foldspace : Window {
    screenTicks=timer.Interval.TotalMilliseconds==ActiveMs?4:1;
    UpdateWorkArea(PrimaryWorkArea.Read(this));
    if(EnabledOption("follow")&&follower.Away(hwnd)){SetQuiet(true);return;}
-   SetQuiet(EnabledOption("quiet")&&FullScreen.Active(hwnd));
+   bool full=EnabledOption("quiet")&&FullScreen.Active(hwnd);SetQuiet(full,full);
   }
   if(quiet)return;
  if(hold||positioning||finder!=null)return;AdvanceHover();if(moving!=null){DragScroll();return;}dragTicks=0;if(hover!=null)return;
@@ -719,7 +725,7 @@ partial class Foldspace : Window {
  root=draft??FirstRun.Read(file);
  if(test)root.SetAttributeValue("layout","rail");
  area=SystemParameters.WorkArea;Width=380;Height=area.Height;Left=area.Right-Width;Top=area.Top;
- Title="Foldspace 0.19.2-local";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
+ Title="Foldspace "+Diagnostics.Version;WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
  ShowInTaskbar=false;Topmost=true;ShowActivated=false;ResizeMode=ResizeMode.NoResize;
  FontFamily=new FontFamily("Microsoft YaHei UI");UseLayoutRounding=false;SnapsToDevicePixels=true;
  var grid=new Grid();Content=grid;
@@ -742,9 +748,11 @@ partial class Foldspace : Window {
  KeyDown+=(s,e)=>{if(e.Key==Key.Escape){pin=false;Collapse();}};
  timer.Tick+=(s,e)=>Tick();
  Loaded+=async (s,e)=>{
+ Diagnostics.Ready();
  if(login&&!test)UpdateWorkArea(PrimaryWorkArea.Read(this));
- if(!test){Application.Current.ShutdownMode=ShutdownMode.OnMainWindowClose;hwnd=new WindowInteropHelper(this).Handle;SetQuiet(EnabledOption("quiet")&&FullScreen.Active(hwnd));sorting=new AutoSort(this,file);InitSearch();if(welcome){Collapse();handle.Visibility=Visibility.Collapsed;await System.Threading.Tasks.Task.Yield();Settings(false,true);handle.Visibility=quiet?Visibility.Collapsed:Visibility.Visible;}timer.Start();return;}
+ if(!test){Application.Current.ShutdownMode=ShutdownMode.OnMainWindowClose;hwnd=new WindowInteropHelper(this).Handle;FullScreen.Display(hwnd,true);bool full=EnabledOption("quiet")&&FullScreen.Active(hwnd);SetQuiet(full,full);sorting=new AutoSort(this,file);InitSearch();if(welcome){Collapse();handle.Visibility=Visibility.Collapsed;await System.Threading.Tasks.Task.Yield();Settings(false,true);handle.Visibility=quiet?Visibility.Collapsed:Visibility.Visible;}timer.Start();return;}
  if(checkOpening){Settings(false,true);Close();return;} await System.Threading.Tasks.Task.Delay(150); var groups=root.Elements("group").ToList();
+ Diagnostics.Verify(Path.GetDirectoryName(file));
  CheckWorkArea();
  CheckFinder();
  var sample=root;root=XElement.Parse("<layout><item name='GPT' target='mock'/><group name='AI'><item name='Demo' target='demo'/></group></layout>");var original=new XElement(root);
@@ -950,11 +958,14 @@ foreach(var g in groups){
  if(!first){if(test)Environment.ExitCode=2;return;}
  try{
  string program=AppDomain.CurrentDomain.BaseDirectory;
+ Diagnostics.Begin(test?Path.Combine(program,"test.local"):Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),args.Contains("--login"));
+ if(!test)AppDomain.CurrentDomain.UnhandledException+=(s,e)=>Diagnostics.Record(Diagnostics.Event.未处理异常);
  LayoutPath=test?Path.Combine(program,"test.local","Foldspace","layout.xml"):
   FirstRun.Resolve(program,Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
  bool welcome=NeedsWelcome(LayoutPath,test,args.Contains("--login")); var recovery=FirstRun.Ensure(LayoutPath);
+ if(recovery!=null)Diagnostics.Record(Diagnostics.Event.布局已回退);
  if(recovery!=null&&!test)MessageBox.Show(recovery,"Foldspace");
- var app=new Application();if(test)app.DispatcherUnhandledException+=(sender,err)=>{File.WriteAllText("test.log",err.Exception.ToString());err.Handled=true;app.Shutdown(1);};var main=new Foldspace(test,args.Contains("--login")); main.welcome=welcome;main.checkOpening=test&&args.Contains("--opening");app.Run(main);}
- catch(Exception e){if(test){Environment.ExitCode=1;File.WriteAllText("test.log",e.ToString());}else MessageBox.Show(e.Message,"Foldspace");}
+ var app=new Application();if(test)app.DispatcherUnhandledException+=(sender,err)=>{File.WriteAllText("test.log",err.Exception.ToString());err.Handled=true;app.Shutdown(1);};var main=new Foldspace(test,args.Contains("--login")); main.welcome=welcome;main.checkOpening=test&&args.Contains("--opening");app.Run(main);Diagnostics.Record(Diagnostics.Event.正常退出);}
+ catch(Exception e){Diagnostics.Record(Diagnostics.Event.启动失败);if(test){Environment.ExitCode=1;File.WriteAllText("test.log",e.ToString());}else MessageBox.Show(e.Message,"Foldspace");}
  }}
 }

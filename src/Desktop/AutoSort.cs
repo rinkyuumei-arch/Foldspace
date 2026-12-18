@@ -170,6 +170,7 @@ public sealed class AutoSort {
         catch(Exception ex){Pause(ex);}
     }
     void Pause(Exception ex){
+        Diagnostics.Record(Diagnostics.Event.监测已暂停);
         Stop();
         bool active=rules.Mode!=0;
         rules.Mode=0;last="监测已暂停 · "+ex.Message;
@@ -192,7 +193,8 @@ public sealed class AutoSort {
             Start();
         }catch(Exception ex){Pause(ex);}
     }
-    public string Label {get{return "自动整理规则 · "+new[]{"手动","提醒","自动"}[rules.Mode]+"…";}}
+    public string ModeName {get{return new[]{"手动","提醒","自动"}[rules.Mode];}}
+    public string Label {get{return "自动整理规则 · "+ModeName+"…";}}
     public string Status {get{return last;}}
     internal void ImportPaused(WatchRules next,Action saveLayout){
         if(busy||next.Mode!=0)throw new IOException("正在整理或规则不符合手动模式，无法导入。");

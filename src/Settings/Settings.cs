@@ -56,8 +56,8 @@ partial class Foldspace {
   readonly StackPanel nav=new StackPanel(),body=new StackPanel();
   readonly TextBlock title=Label("",24,"#F7F3EA");
   readonly Button healthButton;
-  readonly string[] tabs={"外观与布局","常规与行为","入口管理","整理与复原","备份与迁移","关于"};
-  readonly Button[] links=new Button[6];
+  readonly string[] tabs={"外观与布局","常规与行为","入口管理","整理与复原","备份与迁移","运行状态","关于"};
+  readonly Button[] links;
   readonly Border preview=new Border{CornerRadius=new CornerRadius(16),Margin=new Thickness(20,0,0,0),
    Background=new LinearGradientBrush(Color.FromRgb(87,101,122),Color.FromRgb(39,41,51),65)};
   int page;
@@ -99,7 +99,7 @@ partial class Foldspace {
    row.Children.Add(Btn(b,()=>{set(true);RenderPage();},second));
   }
   public Center(Foldspace owner,bool test,bool intro=false){
-   live=owner;testing=test;
+   live=owner;testing=test;links=new Button[tabs.Length];
    app=new Foldspace(false,false,new XElement(owner.root));
    foreach(var key in owner.recentIcons)app.CacheIcon(key,owner.icons[key]);
    foreach(var pair in owner.artwork)app.artwork[pair.Key]=pair.Value;
@@ -117,7 +117,7 @@ partial class Foldspace {
    name.Children.Add(new Image{Source=Symbols.Art("cube"),Width=33,Height=33,HorizontalAlignment=HorizontalAlignment.Left});
    name.Children.Add(Label("Foldspace",21,"#F5E7D0"));
    Side(side,name,Dock.Top);
-   var ver=Label("v0.19.2-local",11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
+   var ver=Label("v"+Diagnostics.Version,11,"#A1A7B3");ver.Margin=new Thickness(20,18,0,24);Side(side,ver,Dock.Bottom);
    nav.Margin=new Thickness(14,8,7,0);side.Children.Add(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
    for(int i=0;i<tabs.Length;i++){
     int ix=i;
@@ -229,6 +229,8 @@ partial class Foldspace {
     Note("规则在独立窗口中保存。已确认的文件操作不受本页取消或恢复默认值影响。");
    }else if(page==4){
     TransferPage();
+   }else if(page==5){
+    StatusPage();
    }else{
     Section("Foldspace   /   折叠空间");Note("本地桌面侧栏，支持应用分组、快捷启动和文件整理。");
     body.Children.Add(Btn("重温开场",()=>Opening(false)));Section("当前配置");Note(app.root.Elements("group").Count()+" 个分组    ·    "+app.root.Descendants("item").Count()+" 个入口");
@@ -256,6 +258,7 @@ partial class Foldspace {
     }
     DialogResult=true;
    }catch(Exception ex){
+    Diagnostics.Record(Diagnostics.Event.设置保存失败);
     string error=ex.Message;
     if(!live.BindSearch(previous))error+="\n原快捷键未能恢复，可使用右键搜索。";
     if(changed)try{LoginShortcut.Set(LoginShortcut.Location,initialLogin);}catch(Exception rollback){error+="\n自启动未能还原："+rollback.Message;}
@@ -280,6 +283,16 @@ partial class Foldspace {
    CheckEntries();
    CheckTransfer();
    for(page=1;page<tabs.Length;page++){RenderPage();UpdateLayout();}
+   page=5;RenderPage();UpdateLayout();
+   if(!summary.Contains(Diagnostics.Version)||summary.Contains(file)||summary.Contains(Environment.UserName+"\\"))
+    throw new Exception("diagnostics summary");
+   var status=new RenderTargetBitmap((int)ActualWidth,(int)ActualHeight,96,96,PixelFormats.Pbgra32);
+   status.Render((UIElement)Content);
+   var capture=new PngBitmapEncoder();capture.Frames.Add(BitmapFrame.Create(status));
+   using(var stream=File.Create("status.local.png"))capture.Save(stream);
+   ToggleLog();UpdateLayout();
+   if(!logBox.IsVisible||!logBox.Text.Contains("就绪")||logBox.Text.Contains(file))throw new Exception("log viewer");
+   ToggleLog();
    Defaults();
    if(app.Orbit||app.StyleKey!="classic"||!entries.SequenceEqual(app.root.Elements().Select(e=>e.ToString())))throw new Exception("settings reset");
    Close();

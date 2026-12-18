@@ -200,7 +200,7 @@ public static class DesktopPreview {
                     await Task.Run(()=>db.Transfer(batch,false));
                     MessageBox.Show(win,"已整理 "+selected.Length+" 项。归档位置可在资源管理器中打开。\n"+batch);
                 }
-            } catch(Exception ex){MessageBox.Show(win,ex.Message+"\n操作已停止。若有部分移动，请检查文件后使用「复原上次整理」。","Foldspace");}
+            } catch(Exception ex){Diagnostics.Record(Diagnostics.Event.整理或复原中断);MessageBox.Show(win,ex.Message+"\n操作已停止。若有部分移动，请检查文件后使用「复原上次整理」。","Foldspace");}
             finally {
                 busy=false;footer.IsEnabled=refresh.IsEnabled=list.IsEnabled=true;
                 scan(null,null);

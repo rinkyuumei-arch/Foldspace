@@ -4,6 +4,7 @@ $root=Split-Path -Parent $PSScriptRoot
 $fx="$env:windir\Microsoft.NET\Framework64\v4.0.30319"
 $sources=@(
     'src\Foldspace.cs'
+    'src\Core\Diagnostics.cs'
     'src\Core\FirstRun.cs'
     'src\Core\Transfer.cs'
     'src\Core\WindowsIntegration.cs'
@@ -20,6 +21,7 @@ $sources=@(
     'src\Settings\Health.cs'
     'src\Settings\Personalization.cs'
     'src\Settings\Settings.cs'
+    'src\Settings\Status.cs'
 )
 $references=@(
     "/r:$fx\WPF\WindowsBase.dll"
