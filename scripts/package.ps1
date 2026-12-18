@@ -1,6 +1,6 @@
 ﻿# Only the new build, license and user guide belong in the archive.
 $ErrorActionPreference='Stop'
-$version='0.19.3-local'
+$version='0.20.0-beta.3'
 $root=Split-Path -Parent $PSScriptRoot
 $dest=Join-Path $root 'dist'
 $zip=Join-Path $dest "Foldspace-$version-windows.zip"

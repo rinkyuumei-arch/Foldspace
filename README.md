@@ -1,7 +1,7 @@
 <div align="center">
   <h1>Foldspace · 折叠空间</h1>
   <p>把常用应用留在手边，把桌面还给壁纸。</p>
-  <p><strong><a href="https://github.com/rinkyuumei-arch/Foldspace/releases/tag/v0.15.3-beta.2">下载 Windows 体验版 · Beta 2</a></strong>　·　<a href="docs/guide.md">使用指南</a>　·　<a href="CHANGELOG.md">更新记录</a>　·　<a href="https://github.com/rinkyuumei-arch/Foldspace/issues">反馈问题</a></p>
+  <p><strong><a href="https://github.com/rinkyuumei-arch/Foldspace/releases/tag/v0.20.0-beta.3">下载 Windows 体验版 · Beta 3</a></strong>　·　<a href="docs/guide.md">使用指南</a>　·　<a href="CHANGELOG.md">更新记录</a>　·　<a href="https://github.com/rinkyuumei-arch/Foldspace/issues">反馈问题</a></p>
 </div>
 
 ![星轨布局的黑曜、象牙、雾和幻影主题，使用演示分组渲染](assets/orbit.png)
@@ -10,7 +10,7 @@ Foldspace 是一款在本机运行的 Windows 桌面侧栏。把常用应用放�
 
 ## 第一次使用
 
-1. 在下载页的 **Assets** 中选择 `Foldspace-0.15.3-beta.2-windows.zip`，解压后双击 `Foldspace.exe`。无需安装或登录。
+1. 在下载页的 **Assets** 中选择 `Foldspace-0.20.0-beta.3-windows.zip`，解压后双击 `Foldspace.exe`。无需安装或登录。
 2. 将鼠标移到主屏右侧的金色把手，拖入常用入口。右键打开设置中心，选择经典竖式或双层星轨。
 3. 通过「入口管理」编辑分组、替换图标或检查失效入口。
 
@@ -18,9 +18,13 @@ Foldspace 是一款在本机运行的 Windows 桌面侧栏。把常用应用放�
 
 ![设置中心的星轨与琉璃预览，使用示例入口](assets/settings.png)
 
-## 正在开发
+## Beta 3 新功能
 
-公开下载仍为 **v0.15.3-beta.2**。开发版还包含「寻星」搜索、配置备份与迁移、首次启动动画、文件整理保护改进和[运行状态面板](docs/guide.md#守望--运行状态开发版)。各版本差异见[更新记录](CHANGELOG.md)。
+- **寻星**　按 `Ctrl + Alt + 空格` 搜索已收纳的入口和分组。试试输入拼音或首字母，按 Enter 打开。
+- **备份与迁移**　在设置中心导出配置，换机时先预览再保存。配置文件包含个人路径，请勿公开。
+- **守望**　在「运行状态」查看主屏缩放、启动耗时与最近的本地日志。复制诊断摘要时不会附带日志。
+
+从旧版升级前，请先退出 Foldspace，备份布局、规则和自定义图标。保留原来的程序目录及归档文件。详见[使用指南](docs/guide.md)。
 
 ## 参与开发
 

@@ -6,7 +6,7 @@ using System.Linq;
 using System.Collections.Generic;
 
 internal static class Diagnostics {
-    public const string Version="0.19.3-local";
+    public const string Version="0.20.0-beta.3";
     const int Limit=500000;
     static readonly Stopwatch clock=new Stopwatch();
     static string current,previous;
